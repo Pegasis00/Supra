@@ -7,6 +7,7 @@ import { sb } from '@/lib/supabase';
 import { buildInvoicePdf } from '@/lib/pdf';
 import { calcLine, inr, n, r2 } from '@/lib/money';
 import { createId } from '@/lib/id';
+import { validateBillLines } from '@/lib/bill-validation';
 import type { Business, Customer, Invoice, InvoiceItem, Product } from '@/lib/types';
 
 type Bill = Invoice & { customer_id: string | null; po_no: string | null };
@@ -109,13 +110,13 @@ export default function EditBill() {
   }
 
   async function save() {
+    if (busy) return;
     setError('');
     if (!bill || !business) return;
     if (!customer) return setError('Choose a customer first.');
     if (!date) return setError('Enter the bill date.');
-    if (!lines.length || lines.some((line) => n(line.qty) <= 0)) return setError('Every item needs a quantity greater than zero.');
-    if (lines.some((line) => !line.description.trim() || line.rate.trim() === '')) return setError('Every item needs a description and rate.');
-    if (lines.some((line) => n(line.gst) < 0 || n(line.gst) > 28 || n(line.rate) < 0)) return setError('Check each rate and GST value.');
+    const validationError = validateBillLines(lines);
+    if (validationError) return setError(validationError);
 
     const nextItems: InvoiceItem[] = lines.map((line, index) => ({
       position: index + 1,
@@ -225,7 +226,7 @@ export default function EditBill() {
         );
       })}
       <button className="alt" style={{ width: '100%' }} onClick={() => setPicker('product')}>＋ Add item</button>
-      {error && <p className="bad">{error}</p>}
+      {error && <p className="bad" role="alert">{error}</p>}
 
       <div className="sticky">
         <div className="in">

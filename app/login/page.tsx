@@ -12,10 +12,16 @@ export default function Login() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true); setErr('');
-    const { error } = await sb().auth.signInWithPassword({ email, password });
-    setBusy(false);
-    if (error) setErr(error.message); else router.replace('/');
+    try {
+      const { error } = await sb().auth.signInWithPassword({ email: email.trim(), password });
+      if (error) setErr(error.message); else router.replace('/');
+    } catch (caught) {
+      setErr(caught instanceof Error ? caught.message : 'Could not sign in. Please try again.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   return <main className="login-page">

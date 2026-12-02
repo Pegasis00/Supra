@@ -25,6 +25,7 @@ export default function Shell({ title, back, children }: { title: string; back?:
   const router = useRouter();
   const pathname = usePathname();
   const [ok, setOk] = useState(false);
+  const isBillEditor = pathname === '/bill/new' || /^\/bills\/[^/]+\/edit$/.test(pathname);
   useEffect(() => {
     let alive = true;
     sb().auth.getSession().then(({ data }) => {
@@ -63,13 +64,13 @@ export default function Shell({ title, back, children }: { title: string; back?:
           {pathname !== '/bill/new' && <Link href="/bill/new" className="btn top-new-bill">New bill <span aria-hidden="true">↗</span></Link>}
         </div>
       </header>
-      <main className={`app-main${pathname === '/bill/new' ? ' bill-editor-main' : ''}`}>
+      <main className={`app-main${isBillEditor ? ' bill-editor-main' : ''}`}>
         <div className="page-title"><p className="eyebrow">SUPRA MARKETING <span>·</span> OPERATIONS</p><h1>{title}</h1></div>
         <div className="page-content">{children}</div>
       </main>
     </div>
 
     <nav className="mobile-nav" aria-label="Main navigation">{links(true)}</nav>
-    {pathname !== '/ask-supra' && <AskSupraWidget raised={pathname === '/bill/new'} />}
+    {pathname !== '/ask-supra' && <AskSupraWidget raised={isBillEditor} />}
   </div>;
 }

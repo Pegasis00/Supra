@@ -24,12 +24,12 @@ export default function Inventory() {
     ]);
     if (!stock.error && !movements.error) {
       const balances = await sb().from('v_stock').select('product_id,stock_qty').eq('track_stock', true).eq('active', true);
-      if (balances.error) return;
+      if (balances.error) { setError(balances.error.message); return; }
       const balanceById = new Map((balances.data ?? []).map((row: any) => [row.product_id, Number(row.stock_qty)]));
       const opening = new Map<string, number>();
       for (const movement of movements.data ?? []) if (String(movement.reason).toLowerCase().startsWith('opening stock')) opening.set(movement.product_id, (opening.get(movement.product_id) ?? 0) + Number(movement.qty_delta));
       setRows((stock.data ?? []).map((row: any) => ({ id: row.id, name: row.name, stock_qty: balanceById.get(row.id) ?? 0, opening_qty: opening.get(row.id) ?? 0, purchase_rate: Number(row.purchase_rate ?? 0) })));
-    }
+    } else setError(stock.error?.message ?? movements.error?.message ?? 'Could not load inventory.');
   }
   useEffect(() => {
     void load();

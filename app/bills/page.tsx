@@ -18,7 +18,8 @@ async function loadAll(): Promise<Row[]> {
     const { data, error } = await sb().from('sales_invoices')
       .select('id,invoice_no,invoice_date,customer_name,total,status,source,import_warning,payments:invoice_payments(id,amount,method,paid_on,note)')
       .order('invoice_date', { ascending: false }).order('invoice_no', { ascending: false }).range(from, from + PAGE - 1);
-    if (error || !data) break;
+    if (error) throw new Error(error.message);
+    if (!data) break;
     out.push(...(data as Row[]).map(row => ({ ...row, payments: row.payments ?? [] })));
     if (data.length < PAGE) break;
   }
@@ -31,11 +32,22 @@ const sumFinal = (rows: Row[]) => rows.reduce((t, r) => r.status === 'final' ? t
 export default function Bills() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState('');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [expandedPaymentId, setExpandedPaymentId] = useState<string | null>(null);
 
-  useEffect(() => { loadAll().then(data => { setRows(data); setLoaded(true); if (data[0]) setOpen(new Set([data[0].invoice_date.slice(0, 4), data[0].invoice_date.slice(0, 7)])); }); }, []);
+  useEffect(() => {
+    let active = true;
+    loadAll().then(data => {
+      if (!active) return;
+      setRows(data);
+      if (data[0]) setOpen(new Set([data[0].invoice_date.slice(0, 4), data[0].invoice_date.slice(0, 7)]));
+    }).catch(caught => {
+      if (active) setError(caught instanceof Error ? caught.message : 'Could not load bills.');
+    }).finally(() => { if (active) setLoaded(true); });
+    return () => { active = false; };
+  }, []);
 
   const searching = q.trim().length > 0;
   const years = useMemo<YearGroup[]>(() => {
@@ -90,6 +102,7 @@ export default function Bills() {
         </div>)}</div>}
       </div>)}
     </section>)}
-    {!loaded && <p className="muted">Loading…</p>}{loaded && years.length === 0 && <p className="muted">{searching ? 'No bills match.' : 'No bills yet.'}</p>}
+    {error && <p className="bad" role="alert">{error}</p>}
+    {!loaded && <p className="muted">Loading…</p>}{loaded && !error && years.length === 0 && <p className="muted">{searching ? 'No bills match.' : 'No bills yet.'}</p>}
   </Shell>;
 }

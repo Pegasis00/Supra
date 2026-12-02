@@ -6,6 +6,7 @@ import Picker from '@/components/Picker';
 import { sb } from '@/lib/supabase';
 import { calcLine, inr, n, r2 } from '@/lib/money';
 import { createId } from '@/lib/id';
+import { validateBillLines } from '@/lib/bill-validation';
 import type { Business, Customer, Product } from '@/lib/types';
 
 type Line = {
@@ -32,11 +33,27 @@ export default function NewBill() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const db = sb();
-    db.from('parties').select('id,name,gstin,address1,address2').in('kind', ['customer','both']).order('name').then(({ data }) => setCustomers((data ?? []) as Customer[]));
-    db.from('products').select('*').eq('active', true).order('name').then(({ data }) =>
-      setProducts(((data ?? []) as Product[]).map((p) => ({ ...p, rate: Number(p.rate), gst: Number(p.gst) }))));
-    db.from('business').select('*').eq('id', 1).single().then(({ data }) => setBiz(data as Business));
+    let active = true;
+    async function load() {
+      try {
+        const db = sb();
+        const [customerResult, productResult, businessResult] = await Promise.all([
+          db.from('parties').select('id,name,gstin,address1,address2').in('kind', ['customer','both']).order('name'),
+          db.from('products').select('*').eq('active', true).order('name'),
+          db.from('business').select('*').eq('id', 1).single(),
+        ]);
+        if (!active) return;
+        const error = customerResult.error ?? productResult.error ?? businessResult.error;
+        if (error) setErr(error.message);
+        setCustomers((customerResult.data ?? []) as Customer[]);
+        setProducts(((productResult.data ?? []) as Product[]).map(p => ({ ...p, rate: Number(p.rate), gst: Number(p.gst) })));
+        setBiz(businessResult.data as Business | null);
+      } catch (caught) {
+        if (active) setErr(caught instanceof Error ? caught.message : 'Could not load bill details.');
+      }
+    }
+    void load();
+    return () => { active = false; };
   }, []);
 
   const calc = lines.map((l) => calcLine(n(l.qty), n(l.rate), n(l.gst)));
@@ -60,25 +77,35 @@ export default function NewBill() {
   }
 
   async function save() {
+    if (busy) return;
     setErr('');
     if (!cust) return setErr('Choose a customer first.');
-    const valid = lines.filter((l) => n(l.qty) > 0);
-    if (!valid.length) return setErr('Add at least one item with a quantity.');
-    if (valid.some((l) => l.rate.trim() === '')) return setErr('Every item needs a rate.');
+    if (!date) return setErr('Enter the bill date.');
+    const validationError = validateBillLines(lines);
+    if (validationError) return setErr(validationError);
+    const valid = lines;
     setBusy(true);
-    const db = sb();
-    for (const l of valid) {
-      if (l.product_id && l.save_default) await db.from('products').update({ rate: n(l.rate), gst: n(l.gst) }).eq('id', l.product_id);
+    try {
+      const db = sb();
+      for (const l of valid) {
+        if (l.product_id && l.save_default) {
+          const { error } = await db.from('products').update({ rate: n(l.rate), gst: n(l.gst) }).eq('id', l.product_id);
+          if (error) throw new Error(error.message);
+        }
+      }
+      const { data, error } = await db.rpc('create_invoice', {
+        p: {
+          invoice_date: date, challan_no: challan, po_no: po, customer_id: cust.id,
+          items: valid.map((l) => ({ product_id: l.product_id, description: l.description, hsn: l.hsn, gst: n(l.gst), qty: n(l.qty), rate: n(l.rate) })),
+        },
+      });
+      if (error) throw new Error(error.message);
+      router.push(`/bills/${data}`);
+    } catch (caught) {
+      setErr(caught instanceof Error ? caught.message : 'Could not save this bill. Please try again.');
+    } finally {
+      setBusy(false);
     }
-    const { data, error } = await db.rpc('create_invoice', {
-      p: {
-        invoice_date: date, challan_no: challan, po_no: po, customer_id: cust.id,
-        items: valid.map((l) => ({ product_id: l.product_id, description: l.description, hsn: l.hsn, gst: n(l.gst), qty: n(l.qty), rate: n(l.rate) })),
-      },
-    });
-    setBusy(false);
-    if (error) return setErr(error.message);
-    router.push(`/bills/${data}`);
   }
 
   return (
@@ -125,7 +152,7 @@ export default function NewBill() {
         );
       })}
       <button className="alt" style={{ width: '100%' }} onClick={() => setPick('prod')}>＋ Add item</button>
-      {err && <p className="bad">{err}</p>}
+      {err && <p className="bad" role="alert">{err}</p>}
 
       <div className="sticky">
         <div className="in">

@@ -27,15 +27,6 @@ function BarList({ rows, color, expanded, onToggle }: { rows: { name: string; va
   </div>)}{rows.length > 7 && <button className="dash-see-more" onClick={onToggle}>{expanded ? 'Show top 7' : `See all ${rows.length}`}</button>}</> : <p className="muted small">No matching records for these filters.</p>}</div>;
 }
 
-function BalanceList({ rows, payable, expanded, onToggle }: { rows: BalanceRow[]; payable?: boolean; expanded: boolean; onToggle: () => void }) {
-  const visible = expanded ? rows : rows.slice(0, 7);
-  return rows.length ? <>{visible.map((row) => <div className="balance-row" key={row.name}>
-    <div className="between"><strong>{row.name}</strong><span>Due ₹ {inr(Math.max(0, row.total - row.paid))}</span></div>
-    <div className={`balance-track${payable ? ' payable' : ''}`}><i style={{ width: `${row.total ? Math.min(100, row.paid / row.total * 100) : 0}%` }} /></div>
-    <small>{payable ? 'Paid' : 'Received'} ₹ {inr(row.paid)} of ₹ {inr(row.total)}</small>
-  </div>)}{rows.length > 7 && <button className="dash-see-more" onClick={onToggle}>{expanded ? 'Show top 7' : 'See all'}</button>}</> : <div className="dash-empty">{payable ? 'No supplier payables.' : 'No customer receivables.'}</div>;
-}
-
 function DetailedBalanceList({ rows, payable, expanded, onToggle }: { rows: BalanceRow[]; payable?: boolean; expanded: boolean; onToggle: () => void }) {
   const visible = expanded ? rows : rows.slice(0, 7);
   const total = rows.reduce((sum, row) => sum + row.total, 0);
