@@ -1,6 +1,9 @@
 // Same rounding as the database function (round half away from zero, 2 decimals).
 export const r2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100;
-export const n = (s: string | number | null | undefined) => Number(s) || 0;
+export const n = (s: string | number | null | undefined) => {
+  const value = Number(s);
+  return Number.isFinite(value) ? value : 0;
+};
 
 export const inr = (x: number) =>
   new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x);

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import Shell from '@/components/Shell';
 import { sb } from '@/lib/supabase';
+import { businessDate, isISODate } from '@/lib/dates';
 import { dmy, inr } from '@/lib/money';
 
 type Payment = { id: string; amount: number; method: string; paid_on: string; note: string | null };
@@ -17,7 +18,7 @@ export default function SupplierDetail() {
   const [bills, setBills] = useState<Bill[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState({ amount: '', method: 'UPI', paid_on: new Date().toISOString().slice(0, 10), note: '' });
+  const [draft, setDraft] = useState({ amount: '', method: 'UPI', paid_on: businessDate(), note: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -33,7 +34,7 @@ export default function SupplierDetail() {
 
   function startNew(bill: Bill) {
     setExpanded(bill.id); setEditing(`new:${bill.id}`);
-    setDraft({ amount: Math.max(0, Number(bill.grand_total) - paid(bill)).toFixed(2), method: 'UPI', paid_on: new Date().toISOString().slice(0, 10), note: '' });
+    setDraft({ amount: Math.max(0, Number(bill.grand_total) - paid(bill)).toFixed(2), method: 'UPI', paid_on: businessDate(), note: '' });
     setError('');
   }
   function startEdit(payment: Payment, billId: string) {
@@ -44,7 +45,7 @@ export default function SupplierDetail() {
   async function save(bill: Bill) {
     const method = draft.method === 'Other' ? draft.note.trim() || 'Other' : draft.method;
     const amount = Number(draft.amount);
-    if (!amount || amount <= 0 || !method) return setError('Enter a valid amount and payment method.');
+    if (busy || !Number.isFinite(amount) || amount <= 0 || !method || !isISODate(draft.paid_on)) return setError('Enter a valid amount and payment method.');
     setBusy(true); setError('');
     const isNew = editing?.startsWith('new:');
     const result = isNew

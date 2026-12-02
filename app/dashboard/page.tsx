@@ -90,7 +90,8 @@ export default function Dashboard() {
   const customerNames = useMemo(() => new Map(customerCatalog.map((row) => [row.id, row.name])), [customerCatalog]);
   const productNames = useMemo(() => new Map(productCatalog.map((row) => [row.id, row.name])), [productCatalog]);
   const canonicalBills = useMemo(() => bills.map((row) => ({ ...row, party_name: row.party_id ? (customerNames.get(row.party_id) ?? row.party_name) : row.party_name })), [bills, customerNames]);
-  const canonicalLines = useMemo(() => lines.map((row) => ({ ...row, customer_name: canonicalBills.find((bill) => bill.id === row.invoice_id)?.party_name ?? row.customer_name, product_name: row.product_id ? (productNames.get(row.product_id) ?? row.product_name) : row.product_name })), [lines, canonicalBills, productNames]);
+  const billCustomerNames = useMemo(() => new Map(canonicalBills.map(bill => [bill.id, bill.party_name])), [canonicalBills]);
+  const canonicalLines = useMemo(() => lines.map((row) => ({ ...row, customer_name: billCustomerNames.get(row.invoice_id) ?? row.customer_name, product_name: row.product_id ? (productNames.get(row.product_id) ?? row.product_name) : row.product_name })), [lines, billCustomerNames, productNames]);
   const canonicalPurchaseLines = useMemo(() => purchaseLines.map((row) => ({ ...row, product_name: row.product_id ? (productNames.get(row.product_id) ?? row.product_name) : row.product_name })), [purchaseLines, productNames]);
   const customers = useMemo(() => [...new Set(canonicalLines.map((row) => row.customer_name).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [canonicalLines]);
   const products = useMemo(() => [...new Set(canonicalLines.map((row) => row.product_name).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [canonicalLines]);

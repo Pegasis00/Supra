@@ -31,7 +31,7 @@ export default function AskSupraChat({ compact = false }: { compact?: boolean })
     fetch('/api/rag/chat').then(response => response.json()).then(result => {
       if (!active) return;
       const available = Array.isArray(result.providers) ? result.providers as { id: ChatProviderId; name: string; model: string }[] : [];
-      setModel(available[0]?.model ?? null);
+      setModel(available[0]?.model ?? (result.sqlAvailable === true ? 'SQL lookups' : null));
     }).catch(() => { if (active) setModel(null); });
     return () => { active = false; };
   }, []);
@@ -78,7 +78,7 @@ export default function AskSupraChat({ compact = false }: { compact?: boolean })
         <div className="ask-message-top"><span className={`ask-avatar ${message.role}`}>{message.role === 'user' ? 'Y' : 'S'}</span><div className="ask-message-meta"><strong>{message.role === 'user' ? 'You' : 'Supra'}</strong>{message.model && <span>{message.model}</span>}</div></div>
         <div className="ask-message-text">{message.content ? message.role === 'assistant' ? <ChatAnswer content={message.content} /> : message.content : (busy && message.role === 'assistant' ? 'Checking your records…' : '')}</div>
         {message.warning && <p className="ask-warning">{message.warning}</p>}
-        {!!message.links?.length && <div className="ask-sources"><span className="evidence-label">RELATED BILLS</span>{message.links.map((bill,index)=><Link className="ask-source" key={`${bill.id}-${index}`} href={`/bills/${bill.id}`}><span className="source-document-mark" aria-hidden="true">↗</span><span><strong>Bill {bill.bill_no ?? ''}</strong><small>{bill.party_name ?? ''}{bill.bill_date ? ` · ${bill.bill_date}` : ''}</small></span><span className="source-arrow" aria-hidden="true">↗</span></Link>)}</div>}
+        {!!message.links?.length && <div className="ask-sources"><span className="evidence-label">RELATED BILLS</span>{message.links.map((bill,index)=><Link className="ask-source" key={`${bill.id}-${index}`} href={`/${bill.kind === 'purchase' ? 'purchase-bills' : 'bills'}/${encodeURIComponent(bill.id)}`}><span className="source-document-mark" aria-hidden="true">↗</span><span><strong>{bill.kind === 'purchase' ? 'Purchase bill' : 'Bill'} {bill.bill_no ?? ''}</strong><small>{bill.party_name ?? ''}{bill.bill_date ? ` · ${bill.bill_date}` : ''}</small></span><span className="source-arrow" aria-hidden="true">↗</span></Link>)}</div>}
         {!!message.tools?.length && <div className="ask-evidence-list">{message.tools.map((tool,index)=><Evidence key={`${message.id}-${index}`} sql={tool.sql} rows={tool.rows} />)}</div>}
       </article>)}
       {busy && <div className="ask-typing" role="status"><span className="typing-dots"><i /><i /><i /></span><span>Looking through your records</span></div>}

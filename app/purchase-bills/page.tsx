@@ -3,6 +3,8 @@ import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Shell from '@/components/Shell';
 import { sb } from '@/lib/supabase';
+import { businessDate, isISODate } from '@/lib/dates';
+import { validatePurchaseLines } from '@/lib/purchase-validation';
 import { inr } from '@/lib/money';
 import { createId } from '@/lib/id';
 import type { Customer, Product } from '@/lib/types';
@@ -92,7 +94,7 @@ function PurchaseBillsContent() {
   function removeLine(index: number) { setBill(current => current ? { ...current, items: current.items.filter((_, i) => i !== index) } : current); }
   function startManual() {
     setFile(null); setSourceReference(null); setError('');
-    setBill({ supplier_name: '', supplier_mobile: '', supplier_gstin: '', supplier_address: '', supplier_invoice_number: '', purchase_date: new Date().toISOString().slice(0, 10), items: [{ description: '', quantity: null, unit_rate: null, discount: null, discount_after_gst: false, line_total: null, gst_rate: null, product_id: null }], subtotal: 0, tax_total: 0, round_off: 0, grand_total: 0 });
+    setBill({ supplier_name: '', supplier_mobile: '', supplier_gstin: '', supplier_address: '', supplier_invoice_number: '', purchase_date: businessDate(), items: [{ description: '', quantity: null, unit_rate: null, discount: null, discount_after_gst: false, line_total: null, gst_rate: null, product_id: null }], subtotal: 0, tax_total: 0, round_off: 0, grand_total: 0 });
   }
   async function extract() {
     if (!file) return;
@@ -136,28 +138,34 @@ function PurchaseBillsContent() {
   }
 
   async function confirm() {
-    if (!bill) return;
+    if (!bill || busy) return;
     setError('');
-    if (!bill.supplier_name?.trim() || !bill.supplier_invoice_number?.trim() || !bill.purchase_date) return setError('Enter supplier name, bill number, and purchase date.');
-    if (!bill.items.length || bill.items.some(line => !line.description?.trim() || Number(line.quantity ?? 0) <= 0 || Number(line.unit_rate ?? 0) < 0 || Number(line.discount ?? 0) < 0 || Number(line.discount ?? 0) > 100)) return setError('Every line needs a description, quantity, rate, and discount between 0% and 100%.');
+    if (!bill.supplier_name?.trim() || !bill.supplier_invoice_number?.trim() || !bill.purchase_date || !isISODate(bill.purchase_date)) return setError('Enter supplier name, bill number, and purchase date.');
+    const validation = validatePurchaseLines(bill.items);
+    if (validation) return setError(validation);
     setBusy(true);
-    const payload = {
-      ...bill, source_reference: sourceReference,
-      extraction: { ...(bill.extraction ?? {}), supplier_mobile: bill.supplier_mobile?.trim() || null, discount_timing: bill.items.map(line => line.discount_after_gst ? 'after_gst' : 'before_gst') },
-      items: bill.items.map(line => ({ ...line, line_total: lineMath(line).amount, cgst: lineMath(line).tax / 2, sgst: lineMath(line).tax / 2 })),
-      totals: { subtotal: calculatedTotals.subtotal, tax_total: calculatedTotals.tax, round_off: 0, grand_total: calculatedTotals.total },
-    };
-    const { error } = editId
-      ? await sb().rpc('update_purchase_bill', { p_id: editId, p: payload })
-      : await sb().rpc('confirm_purchase_bill', { p: payload });
-    setBusy(false);
-    if (error) {
-      const diagnostics = [error.code && `Code: ${error.code}`, error.details, error.hint].filter(Boolean).join(' ');
-      setError(diagnostics ? `${error.message} ${diagnostics}` : error.message);
-      return;
+    try {
+      const payload = {
+        ...bill, source_reference: sourceReference,
+        extraction: { ...(bill.extraction ?? {}), supplier_mobile: bill.supplier_mobile?.trim() || null, discount_timing: bill.items.map(line => line.discount_after_gst ? 'after_gst' : 'before_gst') },
+        items: bill.items.map(line => ({ ...line, line_total: lineMath(line).amount, cgst: lineMath(line).tax / 2, sgst: lineMath(line).tax / 2 })),
+        totals: { subtotal: calculatedTotals.subtotal, tax_total: calculatedTotals.tax, round_off: 0, grand_total: calculatedTotals.total },
+      };
+      const { error } = editId
+        ? await sb().rpc('update_purchase_bill', { p_id: editId, p: payload })
+        : await sb().rpc('confirm_purchase_bill', { p: payload });
+      if (error) {
+        const diagnostics = [error.code && `Code: ${error.code}`, error.details, error.hint].filter(Boolean).join(' ');
+        setError(diagnostics ? `${error.message} ${diagnostics}` : error.message);
+        return;
+      }
+      setBill(null); setFile(null); setSourceReference(null);
+      if (editId) window.location.href = `/purchase-bills/${editId}`;
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not save the purchase bill.');
+    } finally {
+      setBusy(false);
     }
-    setBill(null); setFile(null); setSourceReference(null);
-    if (editId) window.location.href = `/purchase-bills/${editId}`;
   }
 
   return <Shell title="Purchase Bills" back="/">
