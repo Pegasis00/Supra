@@ -18,6 +18,8 @@ npm run dev
 
 Open `http://localhost:3000`. Set the Supabase values before using database-backed pages:
 
+Development output uses `.next-dev/`; production builds and `npm run start` use `.next/`. This keeps a production build from overwriting chunks loaded by a running development server. Restart the development server after changing Next.js configuration.
+
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Yes | Supabase project URL |
