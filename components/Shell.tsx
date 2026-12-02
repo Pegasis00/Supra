@@ -9,6 +9,7 @@ const navigation = [
   { href: '/', label: 'Overview', code: '01' },
   { href: '/dashboard', label: 'Dashboard', code: '02' },
   { href: '/bills', label: 'Sales bills', code: '03' },
+  { href: '/payments', label: 'Payments', code: '14' },
   { href: '/customer-bills', label: 'Customer ledger', code: '04' },
   { href: '/product-bills', label: 'Product bills', code: '05' },
   { href: '/purchase-bills', label: 'Purchases', code: '06' },

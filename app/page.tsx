@@ -9,6 +9,7 @@ const shortcuts = [
   { href: '/', code: '01', title: 'Overview', detail: 'Today at a glance and quick actions' },
   { href: '/dashboard', code: '02', title: 'Dashboard', detail: 'Track sales, products and customers' },
   { href: '/bills', code: '03', title: 'Sales bills', detail: 'Review and manage customer invoices' },
+  { href: '/payments', code: '14', title: 'Payments', detail: 'Receipts, supplier payments and net money received' },
   { href: '/customer-bills', code: '04', title: 'Customer ledger', detail: 'Track receivables and payments' },
   { href: '/product-bills', code: '05', title: 'Product bills', detail: 'See customers and sales by product' },
   { href: '/purchase-bills', code: '06', title: 'Purchase bills', detail: 'Upload supplier invoices and receive stock' },
