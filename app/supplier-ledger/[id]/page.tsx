@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import Shell from '@/components/Shell';
 import PriorBalance from '@/components/PriorBalance';
+import UnlinkedBillsWarning from '@/components/UnlinkedBillsWarning';
 import { type PriorPayment } from '@/lib/ledger';
 import { sb } from '@/lib/supabase';
 import { businessDate, isISODate } from '@/lib/dates';
@@ -47,8 +48,10 @@ export default function SupplierDetail() {
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [partyLoaded, setPartyLoaded] = useState(false);
 
   async function load() {
+    setPartyLoaded(false);
     try {
       const db = sb();
       const [party, invoices, payments, prior] = await Promise.all([
@@ -102,6 +105,7 @@ export default function SupplierDetail() {
       setOpeningPayable(Number(party.data?.opening_payable ?? 0));
 
       setError('');
+      setPartyLoaded(true);
     } catch (caught) {
       setBills([]);
       setError(
@@ -203,8 +207,17 @@ export default function SupplierDetail() {
           <p className="eyebrow">SUPPLIER LEDGER</p>
           <h2>{name}</h2>
         </div>
-        <span className="muted small">{bills.length} bills</span>
+        <div className="row">
+          <span className="muted small">{bills.length} bills</span>
+          <Link
+            className="btn alt small"
+            href={`/supplier-ledger/${id}/statement`}
+          >
+            Statement
+          </Link>
+        </div>
       </div>
+      {partyLoaded && <UnlinkedBillsWarning kind="supplier" name={name} />}
       <PriorBalance
         key={id}
         partyId={id}

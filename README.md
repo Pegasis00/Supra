@@ -66,3 +66,11 @@ These checks cover TypeScript, automated regression tests, and the production bu
 Customer and supplier ledgers load every page of parties, bills, and payments. Bill receipts include only final sales bills; bill payments include only confirmed purchases. Both ledgers also support dated payments against prior receivables/payables, with payment editing/deletion and a remaining-balance guard. Customer totals are summed in integer paise, including prior receivables in the amount due.
 
 Excel import scripts use `exceljs` as a development dependency. Install development dependencies when running imports; the deployed app does not need Excel tooling.
+
+## Account statements
+
+Open a customer or supplier ledger, then choose **Statement**. Select all time or an inclusive date range and all/unpaid bills. The preview and PDF use the same paise-based totals, including dated prior-balance payments. Download the PDF, share the file with the phone's share sheet (download fallback), or copy a short summary. Share and clipboard availability depend on the browser and HTTPS.
+
+Review any same-name unlinked-bill warning before sending: those bills are excluded until their party links are corrected. The unpaid filter hides settled rows while keeping complete account totals. Customer and supplier forms both support an optional phone number.
+
+These pages require the Phase 1 prior-balance migration, `20261209000034_prior_balance_payments.sql`. Validate migrations and `supabase/tests/smoke.sql` on a throwaway database, then apply pending migrations through [the documented database workflow](supabase/README.md). No migration is applied by opening the app or building it.

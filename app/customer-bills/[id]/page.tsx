@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import Shell from '@/components/Shell';
 import PriorBalance from '@/components/PriorBalance';
+import UnlinkedBillsWarning from '@/components/UnlinkedBillsWarning';
 import { type PriorPayment } from '@/lib/ledger';
 import { sb } from '@/lib/supabase';
 import { businessDate, isISODate } from '@/lib/dates';
@@ -52,7 +53,9 @@ export default function CustomerBillDetail() {
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [partyLoaded, setPartyLoaded] = useState(false);
   async function load() {
+    setPartyLoaded(false);
     try {
       const db = sb();
       const [party, invoices, payments, prior] = await Promise.all([
@@ -107,6 +110,7 @@ export default function CustomerBillDetail() {
       setName(party.data?.name ?? rows[0]?.customer_name ?? 'Customer');
       setOpeningReceivable(Number(party.data?.opening_receivable ?? 0));
       setError('');
+      setPartyLoaded(true);
     } catch (caught) {
       setBills([]);
       setError(
@@ -195,8 +199,17 @@ export default function CustomerBillDetail() {
           <p className="eyebrow">CUSTOMER LEDGER</p>
           <h2>{name}</h2>
         </div>
-        <span className="muted small">{bills.length} bills</span>
+        <div className="row">
+          <span className="muted small">{bills.length} bills</span>
+          <Link
+            className="btn alt small"
+            href={`/customer-bills/${id}/statement`}
+          >
+            Statement
+          </Link>
+        </div>
       </div>
+      {partyLoaded && <UnlinkedBillsWarning kind="customer" name={name} />}
       <PriorBalance
         key={id}
         partyId={id}

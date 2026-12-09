@@ -3,7 +3,7 @@ export type Business = {
   gstin: string | null; pan: string | null; bank_name: string | null; bank_account: string | null;
   bank_ifsc: string | null; declaration: string | null; next_invoice_no: number;
 };
-export type Customer = { id: string; name: string; kind?: 'customer' | 'supplier' | 'both'; gstin: string | null; address1: string | null; address2: string | null };
+export type Customer = { id: string; name: string; phone?: string | null; kind?: 'customer' | 'supplier' | 'both'; gstin: string | null; address1: string | null; address2: string | null };
 export type Product = { id: string; name: string; hsn: string; rate: number; gst: number; track_stock: boolean; stock_qty?: number; active: boolean };
 export type Invoice = {
   id: string; invoice_no: number; invoice_date: string; challan_no: string | null; po_no: string | null;
