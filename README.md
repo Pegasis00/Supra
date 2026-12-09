@@ -16,7 +16,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open `http://localhost:3000`. Set the Supabase values before using database-backed pages:
+Open `http://localhost:3000`. Set the Supabase values below before using database-backed pages.
 
 Development output uses `.next-dev/`; production builds and `npm run start` use `.next/`. This keeps a production build from overwriting chunks loaded by a running development server. Restart the development server after changing Next.js configuration.
 
@@ -54,10 +54,15 @@ The production build succeeding only verifies compilation and static generation;
 ## Validation
 
 ```bash
+npm run typecheck
+npm run test
 npm run build
-npm run test:rag
 ```
 
-The build was checked in the current workspace and completes successfully. The test command is available but has not been run as part of this deployment-readiness check. Neither check replaces testing against a configured Supabase project.
+These checks cover TypeScript, automated regression tests, and the production build. They do not replace testing against a configured Supabase project. Run SQL smoke tests only against a throwaway database, following [the database guide](supabase/README.md).
 
-# Supra
+## Ledgers and import tooling
+
+Customer and supplier ledgers load every page of parties, bills, and payments. Customer receipts include only final sales bills; supplier totals include only confirmed purchases. Customer totals are summed in integer paise, including prior receivables in the amount due.
+
+Excel import scripts use `exceljs` as a development dependency. Install development dependencies when running imports; the deployed app does not need Excel tooling.

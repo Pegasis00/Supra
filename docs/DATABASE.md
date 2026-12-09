@@ -89,3 +89,9 @@ In the app: **Bills** shows Year > Month folders, with counts and totals, a sear
 | `import_sales_invoices` is service-role only | Bulk import must not be callable from the browser |
 
 Not changed: the table and column names the app uses, all RPC names and arguments, the nine view names, every view column the app, the chat route and the chat test fixtures reference (checked by running all of them against the new database), and the bill/purchase/stock flows.
+
+## Ledger reads
+
+The customer and supplier ledger lists and details use `lib/load-pages.ts` to read all pages, ordered with a unique ID as the final sort key. Payment collections are paginated independently instead of relying on embedded relation limits. Read failures are shown to the user rather than accepting a partial collection. Existing authenticated SELECT grants and RLS policies remain in force; this change needs no schema migration.
+
+Customer received totals count payments only when the associated sales invoice is `final`, even if a cancelled invoice retains payment history. Amounts are summed in integer paise and converted to rupees for display. Prior receivables increase total receivable and outstanding, but do not count as receipts. Supplier totals include only `confirmed` purchase bills and their payments.

@@ -7,6 +7,9 @@ import { sb } from '@/lib/supabase';
 import { businessDate, isISODate } from '@/lib/dates';
 import { dmy, inr } from '@/lib/money';
 
+import { loadPages } from '@/lib/load-pages';
+import { groupPayments, paise, paymentPaise } from '@/lib/ledger';
+
 type Payment = {
   id: string;
   amount: number;
@@ -24,8 +27,7 @@ type Bill = {
   payments: Payment[];
 };
 const METHODS = ['Cash', 'UPI', 'Card', 'Bank transfer', 'Cheque', 'Other'];
-const paid = (bill: Bill) =>
-  bill.payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
+const paid = (bill: Bill) => paymentPaise(bill.payments) / 100;
 
 export default function SupplierDetail() {
   const { id } = useParams<{ id: string }>();
@@ -43,25 +45,54 @@ export default function SupplierDetail() {
   const [busy, setBusy] = useState(false);
 
   async function load() {
-    const [party, purchases] = await Promise.all([
-      sb().from('parties').select('name').eq('id', id).single(),
-      sb()
-        .from('purchase_bills')
-        .select(
-          'id,supplier_invoice_number,supplier_name,purchase_date,grand_total,status,payments:purchase_bill_payments(id,amount,method,paid_on,note)'
-        )
-        .eq('supplier_id', id)
-        .eq('status', 'confirmed')
-        .order('supplier_invoice_number', { ascending: false })
-        .order('purchase_date', { ascending: false }),
-    ]);
-    setName(party.data?.name ?? 'Supplier');
-    setBills(
-      ((purchases.data ?? []) as Bill[]).map((row) => ({
-        ...row,
-        payments: row.payments ?? [],
-      }))
-    );
+    try {
+      const db = sb();
+      const [party, invoices, payments] = await Promise.all([
+        db.from('parties').select('name').eq('id', id).single(),
+        loadPages<Omit<Bill, 'payments'>>((from, to) =>
+          db
+            .from('purchase_bills')
+            .select(
+              'id,supplier_invoice_number,supplier_name,purchase_date,grand_total,status'
+            )
+            .eq('supplier_id', id)
+            .eq('status', 'confirmed')
+            .order('supplier_invoice_number', { ascending: false })
+            .order('purchase_date', { ascending: false })
+            .order('id')
+            .range(from, to)
+        ),
+        loadPages<Payment & { purchase_bill_id: string }>((from, to) =>
+          db
+            .from('purchase_bill_payments')
+            .select(
+              'id,purchase_bill_id,amount,method,paid_on,note,bill:purchase_bills!inner(supplier_id,status)'
+            )
+            .eq('bill.supplier_id', id)
+            .eq('bill.status', 'confirmed')
+            .order('id')
+            .range(from, to)
+        ),
+      ]);
+      if (party.error) throw new Error(party.error.message);
+      const paymentsByBill = groupPayments(
+        payments,
+        (payment) => payment.purchase_bill_id
+      );
+      const rows = invoices.map((bill) => ({
+        ...bill,
+        payments: paymentsByBill.get(bill.id) ?? [],
+      }));
+      setBills(rows);
+      setName(party.data?.name ?? 'Supplier');
+
+      setError('');
+    } catch (caught) {
+      setBills([]);
+      setError(
+        caught instanceof Error ? caught.message : 'Could not load ledger.'
+      );
+    }
   }
   useEffect(() => {
     void load();
@@ -137,11 +168,13 @@ export default function SupplierDetail() {
   }
 
   const total = useMemo(
-    () => bills.reduce((sum, bill) => sum + Number(bill.grand_total ?? 0), 0),
+    () =>
+      bills.reduce((sum, bill) => sum + paise(bill.grand_total ?? 0), 0) / 100,
     [bills]
   );
   const actuallyPaid = useMemo(
-    () => bills.reduce((sum, bill) => sum + paid(bill), 0),
+    () =>
+      bills.reduce((sum, bill) => sum + paymentPaise(bill.payments), 0) / 100,
     [bills]
   );
   return (

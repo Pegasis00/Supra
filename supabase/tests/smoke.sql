@@ -103,8 +103,21 @@ begin
   exception when others then assert sqlerrm like 'Not enough stock%', sqlerrm; end;
   assert (select stock_qty from v_stock where product_id = v_prod) = 30, 'failed edit left stock alone';
 
+  -- Ledger receipts are exact to the paise and remain historical after cancellation.
+  perform public.record_invoice_payment(v_inv, 0.10, 'Cash', '2026-10-21', null);
+  perform public.record_invoice_payment(v_inv, 0.20, 'UPI', '2026-10-21', null);
+  assert (select sum(p.amount) from invoice_payments p
+    join sales_invoices i on i.id = p.invoice_id
+    where i.id = v_inv and i.status = 'final') = 0.30, 'final bill receipts sum exactly';
+
   perform public.cancel_invoice(v_inv);
   assert (select status from sales_invoices where id = v_inv) = 'cancelled', 'cancelled';
+  assert (select sum(amount) from invoice_payments where invoice_id = v_inv) = 0.30,
+    'cancelled bill retains payment history';
+  assert (select coalesce(sum(p.amount), 0) from invoice_payments p
+    join sales_invoices i on i.id = p.invoice_id
+    where i.id = v_inv and i.status = 'final') = 0,
+    'customer ledger must exclude cancelled bill receipts';
   assert (select stock_qty from v_stock where product_id = v_prod) = 50, 'stock restored by cancel';
   begin perform public.cancel_invoice(v_inv); assert false;
   exception when others then assert sqlerrm = 'This bill is already cancelled.', sqlerrm; end;

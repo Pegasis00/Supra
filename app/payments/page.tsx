@@ -7,16 +7,8 @@ import { sb } from '@/lib/supabase';
 import { dmy, inr } from '@/lib/money';
 import { paymentMovement, paymentOverview, type PaymentEntry, type SalesPaymentBill, type PurchasePaymentBill, type Receipt, type SupplierPayment } from '@/lib/payments';
 
-const PAGE = 1000;
-async function loadPages<T>(fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
-  const rows: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await fetchPage(from, from + PAGE - 1);
-    if (error) throw new Error(error.message);
-    rows.push(...(data ?? []));
-    if (!data || data.length < PAGE) return rows;
-  }
-}
+import { loadPages } from '@/lib/load-pages';
+
 const money = (value: number) => `₹ ${inr(value)}`;
 const monthLabel = (key: string) => new Date(`${key}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long' });
 type Overview = ReturnType<typeof paymentOverview>;

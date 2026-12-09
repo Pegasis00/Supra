@@ -7,6 +7,13 @@ import { sb } from '@/lib/supabase';
 import { businessDate, isISODate } from '@/lib/dates';
 import { dmy, inr } from '@/lib/money';
 
+import { loadPages } from '@/lib/load-pages';
+import {
+  customerLedgerTotals,
+  groupPayments,
+  paymentPaise,
+} from '@/lib/ledger';
+
 type Payment = {
   id: string;
   amount: number;
@@ -25,8 +32,7 @@ type Bill = {
   payments: Payment[];
 };
 const METHODS = ['Cash', 'UPI', 'Card', 'Bank transfer', 'Cheque', 'Other'];
-const paid = (bill: Bill) =>
-  bill.payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
+const paid = (bill: Bill) => paymentPaise(bill.payments) / 100;
 
 export default function CustomerBillDetail() {
   const { id } = useParams<{ id: string }>();
@@ -46,43 +52,67 @@ export default function CustomerBillDetail() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function load() {
-    const [party, invoices] = await Promise.all([
-      sb()
-        .from('parties')
-        .select('name,opening_receivable')
-        .eq('id', id)
-        .single(),
-      sb()
-        .from('sales_invoices')
-        .select(
-          'id,invoice_no,invoice_date,customer_name,total,status,source,payments:invoice_payments(id,amount,method,paid_on,note)'
-        )
-        .eq('customer_id', id)
-        .order('invoice_no', { ascending: false })
-        .order('invoice_date', { ascending: false }),
-    ]);
-    const rows = ((invoices.data ?? []) as Bill[]).map((row) => ({
-      ...row,
-      payments: row.payments ?? [],
-    }));
-    setBills(rows);
-    setName(party.data?.name ?? rows[0]?.customer_name ?? 'Customer');
-    setOpeningReceivable(Number(party.data?.opening_receivable ?? 0));
+    try {
+      const db = sb();
+      const [party, invoices, payments] = await Promise.all([
+        db
+          .from('parties')
+          .select('name,opening_receivable')
+          .eq('id', id)
+          .single(),
+        loadPages<Omit<Bill, 'payments'>>((from, to) =>
+          db
+            .from('sales_invoices')
+            .select(
+              'id,invoice_no,invoice_date,customer_name,total,status,source'
+            )
+            .eq('customer_id', id)
+            .order('invoice_no', { ascending: false })
+            .order('invoice_date', { ascending: false })
+            .order('id')
+            .range(from, to)
+        ),
+        loadPages<Payment & { invoice_id: string }>((from, to) =>
+          db
+            .from('invoice_payments')
+            .select(
+              'id,invoice_id,amount,method,paid_on,note,bill:sales_invoices!inner(customer_id)'
+            )
+            .eq('bill.customer_id', id)
+            .order('id')
+            .range(from, to)
+        ),
+      ]);
+      if (party.error) throw new Error(party.error.message);
+      const paymentsByBill = groupPayments(
+        payments,
+        (payment) => payment.invoice_id
+      );
+      const rows = invoices.map((bill) => ({
+        ...bill,
+        payments: paymentsByBill.get(bill.id) ?? [],
+      }));
+      setBills(rows);
+      setName(party.data?.name ?? rows[0]?.customer_name ?? 'Customer');
+      setOpeningReceivable(Number(party.data?.opening_receivable ?? 0));
+      setError('');
+    } catch (caught) {
+      setBills([]);
+      setError(
+        caught instanceof Error ? caught.message : 'Could not load ledger.'
+      );
+    }
   }
   useEffect(() => {
     void load();
   }, [id]);
-  const billTotal = useMemo(
-    () =>
-      bills
-        .filter((b) => b.status === 'final')
-        .reduce((sum, bill) => sum + Number(bill.total), 0),
-    [bills]
-  );
-  const total = billTotal + openingReceivable;
-  const actual = useMemo(
-    () => bills.reduce((sum, bill) => sum + paid(bill), 0),
-    [bills]
+  const {
+    total,
+    received: actual,
+    due: outstanding,
+  } = useMemo(
+    () => customerLedgerTotals(bills, openingReceivable),
+    [bills, openingReceivable]
   );
   function startNew(bill: Bill) {
     setEditing(`new:${bill.id}`);
@@ -383,19 +413,8 @@ export default function CustomerBillDetail() {
         </div>
         <div className="between" style={{ marginTop: 8 }}>
           <span>Outstanding due</span>
-          <strong>₹ {inr(Math.max(0, total - actual))}</strong>
+          <strong>₹ {inr(outstanding)}</strong>
         </div>
-        <button
-          className="alt small"
-          style={{ marginTop: 10 }}
-          onClick={() => {
-            setOpeningDraft(String(openingReceivable));
-            setEditingOpening(true);
-            setError('');
-          }}
-        >
-          Edit prior balance
-        </button>
       </div>
       {error && <p className="bad small">{error}</p>}
     </Shell>
