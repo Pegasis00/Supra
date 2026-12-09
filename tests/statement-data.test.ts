@@ -7,9 +7,14 @@ import {
   sameNameUnlinkedBills,
 } from '../lib/statement-data';
 import { buildStatement } from '../lib/statement';
+import { isMissingPriorTable, loadPriorPayments } from '../lib/prior-schema';
 
 type Row = Record<string, unknown>;
-function mockDb(tables: Record<string, Row[]>, failTable = '') {
+function mockDb(
+  tables: Record<string, Row[]>,
+  failTable = '',
+  failure: { message: string; code?: string } = { message: 'Read failed' }
+) {
   const queries: {
     table: string;
     columns: string;
@@ -26,8 +31,7 @@ function mockDb(tables: Record<string, Row[]>, failTable = '') {
       };
       queries.push(query);
       const result = () => {
-        if (table === failTable)
-          return { data: null, error: { message: 'Read failed' } };
+        if (table === failTable) return { data: null, error: failure };
         let rows = (tables[table] ?? []).filter((row) =>
           query.filters.every(
             ([key, value]) => key.includes('.') || row[key] === value
@@ -234,4 +238,94 @@ test('same-name unlinked warnings normalize whitespace/case and treat wildcard c
     ),
     ['yes']
   );
+});
+
+test('missing prior-payment tables allow legacy ledger reads but mark statements unavailable', async () => {
+  for (const kind of ['customer', 'supplier'] as const) {
+    const table = kind + '_prior_payments';
+    const error = {
+      code: 'PGRST205',
+      message:
+        "Could not find the table 'public." + table + "' in the schema cache",
+    };
+    const { db } = mockDb(
+      {
+        parties: [{ id: 'party', kind, name: 'Party', opening_receivable: 10 }],
+        business: [{ id: 1, name: 'Supra' }],
+      },
+      table,
+      error
+    );
+    const prior = await loadPriorPayments(db, kind, 'party');
+    assert.deepEqual(prior, { rows: [], available: false });
+    const statementData = await loadStatementData(db, kind, 'party');
+    assert.equal(statementData.priorAvailable, false);
+    assert.deepEqual(statementData.input.priorPayments, []);
+    assert.equal(
+      statementData.input.openingBalance,
+      kind === 'customer' ? 10 : 0
+    );
+  }
+});
+
+test('supplier schema is unavailable when opening_payable is absent, even with a payment table', async () => {
+  const data = await loadStatementData(
+    mockDb({
+      parties: [{ id: 'party', kind: 'supplier', name: 'Supplier' }],
+      business: [{ id: 1 }],
+    }).db,
+    'supplier',
+    'party'
+  );
+  assert.equal(data.priorAvailable, false);
+});
+
+test('fallback is limited to the matching missing prior table and preserves other errors', async () => {
+  assert.equal(
+    isMissingPriorTable(
+      {
+        code: '42P01',
+        message: 'relation public.customer_prior_payments does not exist',
+      },
+      'customer'
+    ),
+    true
+  );
+  assert.equal(
+    isMissingPriorTable(
+      {
+        code: '42P01',
+        message: 'relation public.invoice_payments does not exist',
+      },
+      'customer'
+    ),
+    false
+  );
+  assert.equal(
+    isMissingPriorTable(
+      { code: 'PGRST205', message: 'public.customer_prior_payments missing' },
+      'supplier'
+    ),
+    false
+  );
+  for (const error of [
+    { code: '42501', message: 'permission denied for customer_prior_payments' },
+    { code: 'PGRST301', message: 'JWT expired' },
+    { message: 'Network request failed' },
+  ]) {
+    await assert.rejects(
+      loadPriorPayments(
+        mockDb({}, 'customer_prior_payments', error).db,
+        'customer'
+      ),
+      (caught) => {
+        assert.equal((caught as Error).message, error.message);
+        assert.equal(
+          (caught as { code?: string }).code,
+          'code' in error ? error.code : undefined
+        );
+        return true;
+      }
+    );
+  }
 });

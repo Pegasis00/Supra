@@ -2,6 +2,8 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Shell from '@/components/Shell';
+import PriorSchemaNotice from '@/components/PriorSchemaNotice';
+import { loadPriorPayments } from '@/lib/prior-schema';
 import { sb } from '@/lib/supabase';
 import { inr } from '@/lib/money';
 import { loadPages } from '@/lib/load-pages';
@@ -25,6 +27,7 @@ export default function SupplierLedger() {
   const [rows, setRows] = useState<Supplier[]>([]);
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
+  const [priorAvailable, setPriorAvailable] = useState(true);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     let active = true;
@@ -36,7 +39,7 @@ export default function SupplierLedger() {
             (from, to) =>
               db
                 .from('parties')
-                .select('id,name,opening_payable')
+                .select('*')
                 .in('kind', ['supplier', 'both'])
                 .order('name')
                 .order('id')
@@ -57,17 +60,17 @@ export default function SupplierLedger() {
               .order('id')
               .range(from, to)
           ),
-          loadPages<PriorPayment>((from, to) =>
-            db
-              .from('supplier_prior_payments')
-              .select('id,party_id,amount,method,paid_on,note')
-              .order('id')
-              .range(from, to)
-          ),
+          loadPriorPayments(db, 'supplier'),
         ]);
         if (!active) return;
+        setPriorAvailable(
+          prior.available &&
+            parties.every((party) =>
+              Object.prototype.hasOwnProperty.call(party, 'opening_payable')
+            )
+        );
         const priorByParty = groupPayments(
-          prior,
+          prior.rows,
           (payment) => payment.party_id
         );
         const paymentsByBill = groupPayments(
@@ -128,6 +131,7 @@ export default function SupplierLedger() {
           Open a supplier to manage bills and payments.
         </span>
       </div>
+      {!priorAvailable && <PriorSchemaNotice />}
       <input
         placeholder="Search supplier..."
         value={query}

@@ -2,6 +2,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Shell from '@/components/Shell';
+import PriorSchemaNotice from '@/components/PriorSchemaNotice';
+import { loadPriorPayments } from '@/lib/prior-schema';
 import { sb } from '@/lib/supabase';
 import { inr } from '@/lib/money';
 
@@ -37,6 +39,7 @@ export default function CustomerBills() {
   const [q, setQ] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
+  const [priorAvailable, setPriorAvailable] = useState(true);
   useEffect(() => {
     let active = true;
     async function load() {
@@ -67,17 +70,12 @@ export default function CustomerBills() {
               .order('id')
               .range(from, to)
           ),
-          loadPages<PriorPayment>((from, to) =>
-            db
-              .from('customer_prior_payments')
-              .select('id,party_id,amount,method,paid_on,note')
-              .order('id')
-              .range(from, to)
-          ),
+          loadPriorPayments(db, 'customer'),
         ]);
         if (!active) return;
+        setPriorAvailable(prior.available);
         const priorByParty = groupPayments(
-          prior,
+          prior.rows,
           (payment) => payment.party_id
         );
         const paymentsByBill = groupPayments(
@@ -148,6 +146,7 @@ export default function CustomerBills() {
           Open a customer to manage every bill and payment.
         </span>
       </div>
+      {!priorAvailable && <PriorSchemaNotice />}
       <input
         placeholder="Search customer..."
         value={q}

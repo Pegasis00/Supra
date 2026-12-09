@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import Shell from '@/components/Shell';
+import PriorSchemaNotice from '@/components/PriorSchemaNotice';
+import { loadPriorPayments } from '@/lib/prior-schema';
 import PriorBalance from '@/components/PriorBalance';
 import UnlinkedBillsWarning from '@/components/UnlinkedBillsWarning';
 import { type PriorPayment } from '@/lib/ledger';
@@ -52,6 +54,7 @@ export default function CustomerBillDetail() {
     note: '',
   });
   const [error, setError] = useState('');
+  const [priorAvailable, setPriorAvailable] = useState(true);
   const [busy, setBusy] = useState(false);
   const [partyLoaded, setPartyLoaded] = useState(false);
   async function load() {
@@ -86,15 +89,7 @@ export default function CustomerBillDetail() {
             .order('id')
             .range(from, to)
         ),
-        loadPages<PriorPayment>((from, to) =>
-          db
-            .from('customer_prior_payments')
-            .select('id,party_id,amount,method,paid_on,note')
-            .eq('party_id', id)
-            .order('paid_on', { ascending: false })
-            .order('id')
-            .range(from, to)
-        ),
+        loadPriorPayments(db, 'customer', id),
       ]);
       if (party.error) throw new Error(party.error.message);
       const paymentsByBill = groupPayments(
@@ -105,8 +100,9 @@ export default function CustomerBillDetail() {
         ...bill,
         payments: paymentsByBill.get(bill.id) ?? [],
       }));
+      setPriorAvailable(prior.available);
       setBills(rows);
-      setPriorPayments(prior);
+      setPriorPayments(prior.rows);
       setName(party.data?.name ?? rows[0]?.customer_name ?? 'Customer');
       setOpeningReceivable(Number(party.data?.opening_receivable ?? 0));
       setError('');
@@ -210,14 +206,19 @@ export default function CustomerBillDetail() {
         </div>
       </div>
       {partyLoaded && <UnlinkedBillsWarning kind="customer" name={name} />}
-      <PriorBalance
-        key={id}
-        partyId={id}
-        kind="customer"
-        opening={openingReceivable}
-        payments={priorPayments}
-        onChanged={load}
-      />
+      {partyLoaded &&
+        (priorAvailable ? (
+          <PriorBalance
+            key={id}
+            partyId={id}
+            kind="customer"
+            opening={openingReceivable}
+            payments={priorPayments}
+            onChanged={load}
+          />
+        ) : (
+          <PriorSchemaNotice />
+        ))}
       <div className="list" style={{ marginTop: 14 }}>
         {bills.map((bill) => {
           const got = paid(bill);

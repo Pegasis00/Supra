@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import Shell from '@/components/Shell';
+import PriorSchemaNotice from '@/components/PriorSchemaNotice';
 import UnlinkedBillsWarning from '@/components/UnlinkedBillsWarning';
 import { sb } from '@/lib/supabase';
 import { businessDate } from '@/lib/dates';
@@ -70,7 +71,8 @@ export default function StatementPage({
   }, [kind, id, attempt]);
   const current = data?.party.id === id && data.kind === kind ? data : null;
   const result = useMemo(() => {
-    if (!current) return { statement: null, error: '' };
+    if (!current || !current.priorAvailable)
+      return { statement: null, error: '' };
     try {
       return {
         statement: buildStatement({
@@ -201,6 +203,7 @@ export default function StatementPage({
       )}
       {current && (
         <>
+          {!current.priorAvailable && <PriorSchemaNotice />}
           <UnlinkedBillsWarning kind={kind} name={current.party.name} />
           <section
             className="statement-controls"

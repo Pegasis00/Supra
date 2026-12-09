@@ -7,9 +7,11 @@ import type {
 } from './statement';
 import { groupPayments } from './ledger';
 import { loadPages } from './load-pages';
+import { loadPriorPayments } from './prior-schema';
 
 export type StatementData = {
   kind: StatementInput['kind'];
+  priorAvailable: boolean;
   party: Customer;
   business: Business;
   input: Pick<StatementInput, 'bills' | 'openingBalance' | 'priorPayments'>;
@@ -36,13 +38,7 @@ export async function loadStatementData(
 ): Promise<StatementData> {
   const customer = kind === 'customer';
   const [party, business, bills, payments, prior] = await Promise.all([
-    db
-      .from('parties')
-      .select(
-        'id,name,kind,gstin,address1,address2,phone,opening_receivable,opening_payable'
-      )
-      .eq('id', id)
-      .single(),
+    db.from('parties').select('*').eq('id', id).single(),
     db.from('business').select('*').eq('id', 1).single(),
     customer
       ? loadPages<{
@@ -126,14 +122,7 @@ export async function loadStatementData(
         ).then((rows) =>
           rows.map((row) => ({ ...payment(row), billId: row.purchase_bill_id }))
         ),
-    loadPages<PaymentRecord>((from, to) =>
-      db
-        .from(`${kind}_prior_payments`)
-        .select('id,amount,method,paid_on,note')
-        .eq('party_id', id)
-        .order('id')
-        .range(from, to)
-    ),
+    loadPriorPayments(db, kind, id),
   ]);
   if (party.error) throw new Error(party.error.message);
   if (business.error) throw new Error(business.error.message);
@@ -148,6 +137,10 @@ export async function loadStatementData(
   }));
   return {
     kind,
+    priorAvailable:
+      prior.available &&
+      (customer ||
+        Object.prototype.hasOwnProperty.call(party.data, 'opening_payable')),
     party: party.data as Customer,
     business: business.data as Business,
     input: {
@@ -156,7 +149,7 @@ export async function loadStatementData(
         (customer
           ? party.data.opening_receivable
           : party.data.opening_payable) ?? 0,
-      priorPayments: prior.map(payment),
+      priorPayments: prior.rows.map(payment),
     },
   };
 }

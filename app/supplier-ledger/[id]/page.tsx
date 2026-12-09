@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import Shell from '@/components/Shell';
+import PriorSchemaNotice from '@/components/PriorSchemaNotice';
+import { loadPriorPayments } from '@/lib/prior-schema';
 import PriorBalance from '@/components/PriorBalance';
 import UnlinkedBillsWarning from '@/components/UnlinkedBillsWarning';
 import { type PriorPayment } from '@/lib/ledger';
@@ -47,6 +49,7 @@ export default function SupplierDetail() {
     note: '',
   });
   const [error, setError] = useState('');
+  const [priorAvailable, setPriorAvailable] = useState(true);
   const [busy, setBusy] = useState(false);
   const [partyLoaded, setPartyLoaded] = useState(false);
 
@@ -55,7 +58,7 @@ export default function SupplierDetail() {
     try {
       const db = sb();
       const [party, invoices, payments, prior] = await Promise.all([
-        db.from('parties').select('name,opening_payable').eq('id', id).single(),
+        db.from('parties').select('*').eq('id', id).single(),
         loadPages<Omit<Bill, 'payments'>>((from, to) =>
           db
             .from('purchase_bills')
@@ -80,15 +83,7 @@ export default function SupplierDetail() {
             .order('id')
             .range(from, to)
         ),
-        loadPages<PriorPayment>((from, to) =>
-          db
-            .from('supplier_prior_payments')
-            .select('id,party_id,amount,method,paid_on,note')
-            .eq('party_id', id)
-            .order('paid_on', { ascending: false })
-            .order('id')
-            .range(from, to)
-        ),
+        loadPriorPayments(db, 'supplier', id),
       ]);
       if (party.error) throw new Error(party.error.message);
       const paymentsByBill = groupPayments(
@@ -99,8 +94,12 @@ export default function SupplierDetail() {
         ...bill,
         payments: paymentsByBill.get(bill.id) ?? [],
       }));
+      setPriorAvailable(
+        prior.available &&
+          Object.prototype.hasOwnProperty.call(party.data, 'opening_payable')
+      );
       setBills(rows);
-      setPriorPayments(prior);
+      setPriorPayments(prior.rows);
       setName(party.data?.name ?? 'Supplier');
       setOpeningPayable(Number(party.data?.opening_payable ?? 0));
 
@@ -218,14 +217,19 @@ export default function SupplierDetail() {
         </div>
       </div>
       {partyLoaded && <UnlinkedBillsWarning kind="supplier" name={name} />}
-      <PriorBalance
-        key={id}
-        partyId={id}
-        kind="supplier"
-        opening={openingPayable}
-        payments={priorPayments}
-        onChanged={load}
-      />
+      {partyLoaded &&
+        (priorAvailable ? (
+          <PriorBalance
+            key={id}
+            partyId={id}
+            kind="supplier"
+            opening={openingPayable}
+            payments={priorPayments}
+            onChanged={load}
+          />
+        ) : (
+          <PriorSchemaNotice />
+        ))}
       <div className="list" style={{ marginTop: 14 }}>
         {bills.map((bill) => {
           const got = paid(bill);
