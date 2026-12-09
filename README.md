@@ -63,6 +63,6 @@ These checks cover TypeScript, automated regression tests, and the production bu
 
 ## Ledgers and import tooling
 
-Customer and supplier ledgers load every page of parties, bills, and payments. Customer receipts include only final sales bills; supplier totals include only confirmed purchases. Customer totals are summed in integer paise, including prior receivables in the amount due.
+Customer and supplier ledgers load every page of parties, bills, and payments. Bill receipts include only final sales bills; bill payments include only confirmed purchases. Both ledgers also support dated payments against prior receivables/payables, with payment editing/deletion and a remaining-balance guard. Customer totals are summed in integer paise, including prior receivables in the amount due.
 
 Excel import scripts use `exceljs` as a development dependency. Install development dependencies when running imports; the deployed app does not need Excel tooling.

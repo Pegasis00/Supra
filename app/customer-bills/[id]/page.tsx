@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import Shell from '@/components/Shell';
+import PriorBalance from '@/components/PriorBalance';
+import { type PriorPayment } from '@/lib/ledger';
 import { sb } from '@/lib/supabase';
 import { businessDate, isISODate } from '@/lib/dates';
 import { dmy, inr } from '@/lib/money';
@@ -38,6 +40,7 @@ export default function CustomerBillDetail() {
   const { id } = useParams<{ id: string }>();
   const [name, setName] = useState('Customer');
   const [openingReceivable, setOpeningReceivable] = useState(0);
+  const [priorPayments, setPriorPayments] = useState<PriorPayment[]>([]);
   const [bills, setBills] = useState<Bill[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -47,14 +50,12 @@ export default function CustomerBillDetail() {
     paid_on: businessDate(),
     note: '',
   });
-  const [openingDraft, setOpeningDraft] = useState('');
-  const [editingOpening, setEditingOpening] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function load() {
     try {
       const db = sb();
-      const [party, invoices, payments] = await Promise.all([
+      const [party, invoices, payments, prior] = await Promise.all([
         db
           .from('parties')
           .select('name,opening_receivable')
@@ -82,6 +83,15 @@ export default function CustomerBillDetail() {
             .order('id')
             .range(from, to)
         ),
+        loadPages<PriorPayment>((from, to) =>
+          db
+            .from('customer_prior_payments')
+            .select('id,party_id,amount,method,paid_on,note')
+            .eq('party_id', id)
+            .order('paid_on', { ascending: false })
+            .order('id')
+            .range(from, to)
+        ),
       ]);
       if (party.error) throw new Error(party.error.message);
       const paymentsByBill = groupPayments(
@@ -93,6 +103,7 @@ export default function CustomerBillDetail() {
         payments: paymentsByBill.get(bill.id) ?? [],
       }));
       setBills(rows);
+      setPriorPayments(prior);
       setName(party.data?.name ?? rows[0]?.customer_name ?? 'Customer');
       setOpeningReceivable(Number(party.data?.opening_receivable ?? 0));
       setError('');
@@ -111,8 +122,8 @@ export default function CustomerBillDetail() {
     received: actual,
     due: outstanding,
   } = useMemo(
-    () => customerLedgerTotals(bills, openingReceivable),
-    [bills, openingReceivable]
+    () => customerLedgerTotals(bills, openingReceivable, priorPayments),
+    [bills, openingReceivable, priorPayments]
   );
   function startNew(bill: Bill) {
     setEditing(`new:${bill.id}`);
@@ -177,21 +188,6 @@ export default function CustomerBillDetail() {
     if (removeError) setError(removeError.message);
     else await load();
   }
-  async function saveOpening() {
-    const value = Number(openingDraft);
-    if (!Number.isFinite(value) || value < 0)
-      return setError('Enter a valid prior receivable amount.');
-    setBusy(true);
-    const { error: saveError } = await sb()
-      .from('parties')
-      .update({ opening_receivable: value })
-      .eq('id', id);
-    setBusy(false);
-    if (saveError) return setError(saveError.message);
-    setOpeningReceivable(value);
-    setEditingOpening(false);
-    setError('');
-  }
   return (
     <Shell title={name} back="/customer-bills">
       <div className="between">
@@ -201,45 +197,14 @@ export default function CustomerBillDetail() {
         </div>
         <span className="muted small">{bills.length} bills</span>
       </div>
-      <div className="card" style={{ marginTop: 14 }}>
-        <div className="between">
-          <strong>Receivables summary</strong>
-          <button
-            className="alt small"
-            onClick={() => {
-              setOpeningDraft(String(openingReceivable));
-              setEditingOpening(true);
-              setError('');
-            }}
-          >
-            Edit prior balance
-          </button>
-        </div>
-        <div className="between" style={{ marginTop: 10 }}>
-          <span>Prior outstanding</span>
-          <strong>₹ {inr(openingReceivable)}</strong>
-        </div>
-        {editingOpening && (
-          <div style={{ marginTop: 10 }}>
-            <label>Receivable from before 2026-27</label>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={openingDraft}
-              onChange={(event) => setOpeningDraft(event.target.value)}
-            />
-            <div className="row" style={{ marginTop: 7 }}>
-              <button onClick={() => void saveOpening()} disabled={busy}>
-                {busy ? 'Saving...' : 'Save prior balance'}
-              </button>
-              <button className="alt" onClick={() => setEditingOpening(false)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+      <PriorBalance
+        key={id}
+        partyId={id}
+        kind="customer"
+        opening={openingReceivable}
+        payments={priorPayments}
+        onChanged={load}
+      />
       <div className="list" style={{ marginTop: 14 }}>
         {bills.map((bill) => {
           const got = paid(bill);

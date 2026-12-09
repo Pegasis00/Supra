@@ -5,7 +5,12 @@ import Shell from '@/components/Shell';
 import { sb } from '@/lib/supabase';
 import { inr } from '@/lib/money';
 import { loadPages } from '@/lib/load-pages';
-import { groupPayments, paise, paymentPaise } from '@/lib/ledger';
+import {
+  groupPayments,
+  paise,
+  paymentPaise,
+  type PriorPayment,
+} from '@/lib/ledger';
 
 type SupplierBill = { id: string; supplier_id: string; grand_total: number };
 type Supplier = {
@@ -14,6 +19,7 @@ type Supplier = {
   bills: number;
   total: number;
   paid: number;
+  opening_payable: number;
 };
 export default function SupplierLedger() {
   const [rows, setRows] = useState<Supplier[]>([]);
@@ -25,15 +31,16 @@ export default function SupplierLedger() {
     async function load() {
       try {
         const db = sb();
-        const [parties, bills, payments] = await Promise.all([
-          loadPages<{ id: string; name: string }>((from, to) =>
-            db
-              .from('parties')
-              .select('id,name')
-              .in('kind', ['supplier', 'both'])
-              .order('name')
-              .order('id')
-              .range(from, to)
+        const [parties, bills, payments, prior] = await Promise.all([
+          loadPages<{ id: string; name: string; opening_payable: number }>(
+            (from, to) =>
+              db
+                .from('parties')
+                .select('id,name,opening_payable')
+                .in('kind', ['supplier', 'both'])
+                .order('name')
+                .order('id')
+                .range(from, to)
           ),
           loadPages<SupplierBill>((from, to) =>
             db
@@ -50,8 +57,19 @@ export default function SupplierLedger() {
               .order('id')
               .range(from, to)
           ),
+          loadPages<PriorPayment>((from, to) =>
+            db
+              .from('supplier_prior_payments')
+              .select('id,party_id,amount,method,paid_on,note')
+              .order('id')
+              .range(from, to)
+          ),
         ]);
         if (!active) return;
+        const priorByParty = groupPayments(
+          prior,
+          (payment) => payment.party_id
+        );
         const paymentsByBill = groupPayments(
           payments,
           (payment) => payment.purchase_bill_id
@@ -59,7 +77,14 @@ export default function SupplierLedger() {
         const map = new Map<string, Supplier>(
           parties.map((p) => [
             p.id,
-            { id: p.id, name: p.name, bills: 0, total: 0, paid: 0 },
+            {
+              id: p.id,
+              name: p.name,
+              bills: 0,
+              total: paise(p.opening_payable),
+              paid: paymentPaise(priorByParty.get(p.id) ?? []),
+              opening_payable: paise(p.opening_payable),
+            },
           ])
         );
         for (const bill of bills) {
@@ -70,13 +95,12 @@ export default function SupplierLedger() {
           row.paid += paymentPaise(paymentsByBill.get(bill.id) ?? []);
         }
         setRows(
-          [...map.values()]
-            .filter((row) => row.bills > 0)
-            .map((row) => ({
-              ...row,
-              total: row.total / 100,
-              paid: row.paid / 100,
-            }))
+          [...map.values()].map((row) => ({
+            ...row,
+            total: row.total / 100,
+            paid: row.paid / 100,
+            opening_payable: row.opening_payable / 100,
+          }))
         );
         setLoaded(true);
       } catch (caught) {
@@ -124,7 +148,11 @@ export default function SupplierLedger() {
               </div>
               <div className="between muted small">
                 <span>
-                  {row.bills} bills · Paid ₹ {inr(row.paid)}
+                  {row.bills} bills
+                  {row.opening_payable > 0
+                    ? ` ? Prior ? ${inr(row.opening_payable)}`
+                    : ''}{' '}
+                  · Paid ₹ {inr(row.paid)}
                 </span>
                 <span>Due ₹ {inr(Math.max(0, row.total - row.paid))}</span>
               </div>
@@ -136,9 +164,7 @@ export default function SupplierLedger() {
           Could not load supplier ledger: {error}
         </p>
       )}
-      {loaded && !rows.length && (
-        <p className="muted">No suppliers with purchase bills.</p>
-      )}
+      {loaded && !rows.length && <p className="muted">No suppliers found.</p>}
     </Shell>
   );
 }

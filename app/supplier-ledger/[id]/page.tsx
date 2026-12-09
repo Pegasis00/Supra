@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import Shell from '@/components/Shell';
+import PriorBalance from '@/components/PriorBalance';
+import { type PriorPayment } from '@/lib/ledger';
 import { sb } from '@/lib/supabase';
 import { businessDate, isISODate } from '@/lib/dates';
 import { dmy, inr } from '@/lib/money';
@@ -32,6 +34,8 @@ const paid = (bill: Bill) => paymentPaise(bill.payments) / 100;
 export default function SupplierDetail() {
   const { id } = useParams<{ id: string }>();
   const [name, setName] = useState('Supplier');
+  const [priorPayments, setPriorPayments] = useState<PriorPayment[]>([]);
+  const [openingPayable, setOpeningPayable] = useState(0);
   const [bills, setBills] = useState<Bill[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -47,8 +51,8 @@ export default function SupplierDetail() {
   async function load() {
     try {
       const db = sb();
-      const [party, invoices, payments] = await Promise.all([
-        db.from('parties').select('name').eq('id', id).single(),
+      const [party, invoices, payments, prior] = await Promise.all([
+        db.from('parties').select('name,opening_payable').eq('id', id).single(),
         loadPages<Omit<Bill, 'payments'>>((from, to) =>
           db
             .from('purchase_bills')
@@ -73,6 +77,15 @@ export default function SupplierDetail() {
             .order('id')
             .range(from, to)
         ),
+        loadPages<PriorPayment>((from, to) =>
+          db
+            .from('supplier_prior_payments')
+            .select('id,party_id,amount,method,paid_on,note')
+            .eq('party_id', id)
+            .order('paid_on', { ascending: false })
+            .order('id')
+            .range(from, to)
+        ),
       ]);
       if (party.error) throw new Error(party.error.message);
       const paymentsByBill = groupPayments(
@@ -84,7 +97,9 @@ export default function SupplierDetail() {
         payments: paymentsByBill.get(bill.id) ?? [],
       }));
       setBills(rows);
+      setPriorPayments(prior);
       setName(party.data?.name ?? 'Supplier');
+      setOpeningPayable(Number(party.data?.opening_payable ?? 0));
 
       setError('');
     } catch (caught) {
@@ -169,13 +184,17 @@ export default function SupplierDetail() {
 
   const total = useMemo(
     () =>
-      bills.reduce((sum, bill) => sum + paise(bill.grand_total ?? 0), 0) / 100,
-    [bills]
+      (paise(openingPayable) +
+        bills.reduce((sum, bill) => sum + paise(bill.grand_total ?? 0), 0)) /
+      100,
+    [bills, openingPayable]
   );
   const actuallyPaid = useMemo(
     () =>
-      bills.reduce((sum, bill) => sum + paymentPaise(bill.payments), 0) / 100,
-    [bills]
+      (paymentPaise(priorPayments) +
+        bills.reduce((sum, bill) => sum + paymentPaise(bill.payments), 0)) /
+      100,
+    [bills, priorPayments]
   );
   return (
     <Shell title={name} back="/supplier-ledger">
@@ -186,6 +205,14 @@ export default function SupplierDetail() {
         </div>
         <span className="muted small">{bills.length} bills</span>
       </div>
+      <PriorBalance
+        key={id}
+        partyId={id}
+        kind="supplier"
+        opening={openingPayable}
+        payments={priorPayments}
+        onChanged={load}
+      />
       <div className="list" style={{ marginTop: 14 }}>
         {bills.map((bill) => {
           const got = paid(bill);

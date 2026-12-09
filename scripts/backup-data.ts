@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const TABLES = ['business', 'parties', 'party_aliases', 'products', 'product_aliases', 'import_batches', 'sales_invoices',
-  'sales_invoice_lines', 'purchase_bills', 'purchase_bill_lines', 'stock_movements'];
+  'sales_invoice_lines', 'purchase_bills', 'purchase_bill_lines', 'stock_movements', 'invoice_payments', 'purchase_bill_payments', 'customer_prior_payments', 'supplier_prior_payments'];
 const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!url || !key) { console.error('Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY (run via npm run db:backup).'); process.exit(1); }

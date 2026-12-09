@@ -92,6 +92,18 @@ Not changed: the table and column names the app uses, all RPC names and argument
 
 ## Ledger reads
 
-The customer and supplier ledger lists and details use `lib/load-pages.ts` to read all pages, ordered with a unique ID as the final sort key. Payment collections are paginated independently instead of relying on embedded relation limits. Read failures are shown to the user rather than accepting a partial collection. Existing authenticated SELECT grants and RLS policies remain in force; this change needs no schema migration.
+The customer and supplier ledger lists and details use `lib/load-pages.ts` to read all pages, ordered with a unique ID as the final sort key. Payment collections are paginated independently instead of relying on embedded relation limits. Read failures are shown to the user rather than accepting a partial collection. Every collection, including prior-balance payments, uses the authenticated SELECT grants and RLS policies.
 
-Customer received totals count payments only when the associated sales invoice is `final`, even if a cancelled invoice retains payment history. Amounts are summed in integer paise and converted to rupees for display. Prior receivables increase total receivable and outstanding, but do not count as receipts. Supplier totals include only `confirmed` purchase bills and their payments.
+Customer received totals count payments only when the associated sales invoice is `final`, even if a cancelled invoice retains payment history. Amounts are summed in integer paise and converted to rupees for display. Prior receivables increase total receivable; dated prior receipts increase received and reduce outstanding. Supplier totals include confirmed purchase bills, prior payables, and their respective payments.
+
+## Prior balance payments
+
+Migration: `20261209000034_prior_balance_payments.sql` (apply through the normal migration process; never run smoke tests on a live database).
+
+- `parties.opening_receivable` and new `parties.opening_payable numeric(14,2) not null default 0` store the original carried balances, not their diminishing remainder.
+- `customer_prior_payments` and `supplier_prior_payments` store `id`, `party_id` (party FK, cascade delete), positive two-decimal `amount`, `method`, `paid_on`, optional `note`, and `created_at`. Each has a party/date index, RLS, and authenticated SELECT only. Direct API writes and anonymous access are denied.
+- RPCs `record_customer_prior_payment`, `update_customer_prior_payment`, `delete_customer_prior_payment` and the three matching `supplier` RPCs mirror bill-payment CRUD. Record takes `p_party_id`; update/delete take `p_payment_id`. Record/update take `p_amount`, `p_method`, `p_paid_on`, and optional `p_note`. Each RPC explicitly grants EXECUTE only to authenticated staff and checks sign-in.
+- Record/update reject non-finite or nonpositive amounts (after rounding), blank methods, missing dates, and amounts above the remaining prior balance. Updates exclude their own old amount from the sum. Every payment writer locks its party first to serialize payments and balance edits; deleting releases that amount for a future payment. A party trigger prevents reducing either balance below its recorded prior payments.
+- Both ledger detail pages allow editing the carried balance and recording, correcting, or deleting dated payments. Lists and details include prior payments in received/paid and outstanding, summing in paise. All suppliers are listed so a prior payable can be entered even without purchase bills. Bill payments remain separate; prior payments do not alter sales, purchases, stock, or invoice PDFs.
+- The Payments overview still reports bill payments only, as its on-page explanation states. Prior-balance payments are shown in the customer and supplier ledgers.
+- `npm run db:backup` includes both prior-payment tables and the existing bill-payment tables. The SQL smoke suite covers both directions, settlement/overpayment, edits/deletes, validation, grants, RLS, sign-in, and the balance-edit guard.

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadPages } from '../lib/load-pages';
-import { customerLedgerTotals, groupPayments } from '../lib/ledger';
+import {
+  customerLedgerTotals,
+  groupPayments,
+  priorBalanceTotals,
+} from '../lib/ledger';
 
 test('loads beyond 1000 rows, including exact page boundaries and empty collections', async () => {
   for (const count of [0, 1, 1000, 1001, 2000, 2501]) {
@@ -95,4 +99,54 @@ test('independently paginated bills and payments preserve every receipt and excl
     ),
     { total: 300.3, received: 300.3, due: 0 }
   );
+});
+
+test('prior payments reduce outstanding without changing the original carried balance', () => {
+  const prior = [{ amount: '0.10' }, { amount: '0.20' }];
+  assert.deepEqual(priorBalanceTotals('1.30', prior), {
+    total: 1.3,
+    paid: 0.3,
+    due: 1,
+  });
+  assert.deepEqual(customerLedgerTotals([], '1.30', prior), {
+    total: 1.3,
+    received: 0.3,
+    due: 1,
+  });
+  const bills = [
+    { status: 'final', total: '2.10', payments: [{ amount: '0.10' }] },
+  ];
+  assert.deepEqual(customerLedgerTotals(bills, '1.30', prior), {
+    total: 3.4,
+    received: 0.4,
+    due: 3,
+  });
+  assert.deepEqual(priorBalanceTotals('0.30', prior), {
+    total: 0.3,
+    paid: 0.3,
+    due: 0,
+  });
+  assert.deepEqual(priorBalanceTotals(0, []), { total: 0, paid: 0, due: 0 });
+});
+
+test('more than 1000 dated prior payments remain exact and can be grouped by party', async () => {
+  const source = Array.from({ length: 1001 }, () => ({
+    party_id: 'customer',
+    amount: '0.01',
+  }));
+  source.push({ party_id: 'supplier', amount: '0.20' });
+  const rows = await loadPages((from, to) =>
+    Promise.resolve({ data: source.slice(from, to + 1), error: null })
+  );
+  const byParty = groupPayments(rows, (row) => row.party_id);
+  assert.deepEqual(priorBalanceTotals('11.01', byParty.get('customer')!), {
+    total: 11.01,
+    paid: 10.01,
+    due: 1,
+  });
+  assert.deepEqual(priorBalanceTotals('0.30', byParty.get('supplier')!), {
+    total: 0.3,
+    paid: 0.2,
+    due: 0.1,
+  });
 });

@@ -285,5 +285,123 @@ begin
   raise notice 'part 2 ok';
 end $$;
 
+-- Prior-balance RPCs, permissions, and balance-edit guards (both directions).
+do $$
+declare
+  v_party uuid; v_payment uuid; v_second uuid; v_kind text; v_table text;
+  v_column text; v_record text; v_update text; v_delete text; v_value numeric;
+  v_row record; v_bad numeric; v_count int;
+begin
+  perform set_config('request.jwt.claim.sub', gen_random_uuid()::text, true);
+  insert into public.parties(kind, name, opening_receivable, opening_payable)
+    values ('both', 'Prior payment smoke fixture', 1.30, 1.30) returning id into v_party;
+  foreach v_kind in array array['customer', 'supplier'] loop
+    v_table := v_kind || '_prior_payments';
+    v_column := case when v_kind = 'customer' then 'opening_receivable' else 'opening_payable' end;
+    v_record := 'record_' || v_kind || '_prior_payment';
+    v_update := 'update_' || v_kind || '_prior_payment';
+    v_delete := 'delete_' || v_kind || '_prior_payment';
+    assert (select relrowsecurity from pg_class where oid = ('public.' || v_table)::regclass), 'prior payment RLS enabled';
+    assert has_table_privilege('authenticated', 'public.' || v_table, 'SELECT'), 'staff can read prior payments';
+    assert not has_table_privilege('authenticated', 'public.' || v_table, 'INSERT,UPDATE,DELETE'), 'RPC-only writes';
+    assert not has_table_privilege('anon', 'public.' || v_table, 'SELECT'), 'anon cannot read prior payments';
+    assert has_function_privilege('authenticated', 'public.' || v_record || '(uuid,numeric,text,date,text)', 'EXECUTE'), 'record grant';
+    assert has_function_privilege('authenticated', 'public.' || v_update || '(uuid,numeric,text,date,text)', 'EXECUTE'), 'update grant';
+    assert has_function_privilege('authenticated', 'public.' || v_delete || '(uuid)', 'EXECUTE'), 'delete grant';
+    assert not has_function_privilege('anon', 'public.' || v_record || '(uuid,numeric,text,date,text)', 'EXECUTE'), 'anon cannot record';
+    assert not has_function_privilege('anon', 'public.' || v_update || '(uuid,numeric,text,date,text)', 'EXECUTE'), 'anon cannot update';
+    assert not has_function_privilege('anon', 'public.' || v_delete || '(uuid)', 'EXECUTE'), 'anon cannot delete';
+
+    set local role authenticated;
+    execute format('select public.%I($1, $2, $3, $4, $5)', v_record)
+      into v_payment using v_party, 0.10, ' Cash ', date '2026-12-01', ' first ';
+    execute format('select public.%I($1, $2, $3, $4, $5)', v_record)
+      into v_second using v_party, 0.20, 'UPI', date '2026-12-02', null::text;
+    execute format('select * from public.%I where id = $1', v_table) into v_row using v_payment;
+    assert v_row.amount = 0.10 and v_row.method = 'Cash' and v_row.note = 'first' and v_row.paid_on = date '2026-12-01', 'dated receipt fields';
+    execute format('select sum(amount) from public.%I where party_id = $1', v_table) into v_value using v_party;
+    assert v_value = 0.30, 'split prior payments sum in paise';
+    -- Editing excludes the edited row when calculating the remaining balance.
+    execute format('select public.%I($1, $2, $3, $4, $5)', v_update)
+      using v_payment, 1.10, 'Bank transfer', date '2026-12-03', ' corrected ';
+    execute format('select * from public.%I where id = $1', v_table) into v_row using v_payment;
+    assert v_row.amount = 1.10 and v_row.paid_on = date '2026-12-03' and v_row.note = 'corrected', 'payment correction';
+    execute format('select sum(amount) from public.%I where party_id = $1', v_table) into v_value using v_party;
+    assert v_value = 1.30, 'exact settlement allowed';
+    begin
+      execute format('select public.%I($1, $2, $3, $4, $5)', v_record) using v_party, 0.01, 'Cash', current_date, null::text;
+      assert false, 'overpayment must fail';
+    exception when others then assert sqlerrm = 'Payment exceeds the remaining prior balance.', sqlerrm; end;
+    begin
+      execute format('select public.%I($1, $2, $3, $4, $5)', v_update) using v_payment, 1.11, 'Cash', current_date, null::text;
+      assert false, 'update overpayment must fail';
+    exception when others then assert sqlerrm = 'Payment exceeds the remaining prior balance.', sqlerrm; end;
+    foreach v_bad in array array[null::numeric, 0, -1, 0.001, 'NaN'::numeric, 'Infinity'::numeric, '-Infinity'::numeric] loop
+      begin
+        execute format('select public.%I($1, $2, $3, $4, $5)', v_record) using v_party, v_bad, 'Cash', current_date, null::text;
+        assert false, 'invalid payment must fail';
+      exception when others then assert sqlerrm = 'A positive payment amount, method, and date are required.', sqlerrm; end;
+      begin
+        execute format('select public.%I($1, $2, $3, $4, $5)', v_update) using v_payment, v_bad, 'Cash', current_date, null::text;
+        assert false, 'invalid correction must fail';
+      exception when others then assert sqlerrm = 'A positive payment amount, method, and date are required.', sqlerrm; end;
+    end loop;
+    begin
+      execute format('select public.%I($1, $2, $3, $4, $5)', v_record) using v_party, 0.01, ' ', current_date, null::text;
+      assert false, 'blank method must fail';
+    exception when others then assert sqlerrm = 'A positive payment amount, method, and date are required.', sqlerrm; end;
+    begin
+      execute format('select public.%I($1, $2, $3, $4, $5)', v_update) using v_payment, 0.01, 'Cash', null::date, null::text;
+      assert false, 'missing date must fail';
+    exception when others then assert sqlerrm = 'A positive payment amount, method, and date are required.', sqlerrm; end;
+    begin
+      execute format('update public.parties set %I = 1.29 where id = $1', v_column) using v_party;
+      assert false, 'cannot reduce prior balance below receipts';
+    exception when others then assert sqlerrm = 'Prior balance cannot be less than its recorded payments.', sqlerrm; end;
+    begin
+      execute format('insert into public.%I(party_id, amount, method) values ($1, 1, ''Cash'')', v_table) using v_party;
+      assert false, 'direct inserts must fail';
+    exception when insufficient_privilege then null; end;
+    begin
+      execute format('update public.%I set amount = 0.01 where id = $1', v_table) using v_payment;
+      assert false, 'direct updates must fail';
+    exception when insufficient_privilege then null; end;
+    begin
+      execute format('delete from public.%I where id = $1', v_table) using v_payment;
+      assert false, 'direct deletes must fail';
+    exception when insufficient_privilege then null; end;
+    perform set_config('request.jwt.claim.sub', '', true);
+    begin
+      execute format('select public.%I($1, $2, $3, $4, $5)', v_record) using v_party, 0.01, 'Cash', current_date, null::text;
+      assert false, 'record needs sign-in';
+    exception when others then assert sqlerrm = 'Sign in required.', sqlerrm; end;
+    begin
+      execute format('select public.%I($1, $2, $3, $4, $5)', v_update) using v_payment, 0.01, 'Cash', current_date, null::text;
+      assert false, 'update needs sign-in';
+    exception when others then assert sqlerrm = 'Sign in required.', sqlerrm; end;
+    begin
+      execute format('select public.%I($1)', v_delete) using v_payment;
+      assert false, 'delete needs sign-in';
+    exception when others then assert sqlerrm = 'Sign in required.', sqlerrm; end;
+    perform set_config('request.jwt.claim.sub', gen_random_uuid()::text, true);
+    execute format('select public.%I($1)', v_delete) using v_payment;
+    execute format('select sum(amount) from public.%I where party_id = $1', v_table) into v_value using v_party;
+    assert v_value = 0.20, 'delete restores available prior balance';
+    execute format('select public.%I($1, $2, $3, $4, $5)', v_record)
+      into v_payment using v_party, 1.10, 'Cash', current_date, null::text;
+    execute format('select public.%I($1)', v_delete) using v_payment;
+    execute format('select public.%I($1)', v_delete) using v_second;
+    execute format('select count(*) from public.%I where party_id = $1', v_table) into v_count using v_party;
+    assert v_count = 0, 'all receipts deleted';
+    begin
+      execute format('select public.%I($1)', v_delete) using v_second;
+      assert false, 'missing payment must fail';
+    exception when others then assert sqlerrm = 'Payment not found.', sqlerrm; end;
+    reset role;
+  end loop;
+  assert (select opening_receivable = 1.30 and opening_payable = 1.30 from public.parties where id = v_party), 'original balances unchanged';
+  raise notice 'prior balance payments ok';
+end $$;
+
 rollback;
 \echo ALL SMOKE TESTS PASSED

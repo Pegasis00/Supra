@@ -6,7 +6,12 @@ import { sb } from '@/lib/supabase';
 import { inr } from '@/lib/money';
 
 import { loadPages } from '@/lib/load-pages';
-import { customerLedgerTotals, groupPayments } from '@/lib/ledger';
+import {
+  customerLedgerTotals,
+  groupPayments,
+  priorBalanceTotals,
+  type PriorPayment,
+} from '@/lib/ledger';
 
 type Payment = { amount: number };
 type Bill = {
@@ -37,7 +42,7 @@ export default function CustomerBills() {
     async function load() {
       try {
         const db = sb();
-        const [parties, invoices, payments] = await Promise.all([
+        const [parties, invoices, payments, prior] = await Promise.all([
           loadPages<{ id: string; name: string; opening_receivable: number }>(
             (from, to) =>
               db
@@ -62,8 +67,19 @@ export default function CustomerBills() {
               .order('id')
               .range(from, to)
           ),
+          loadPages<PriorPayment>((from, to) =>
+            db
+              .from('customer_prior_payments')
+              .select('id,party_id,amount,method,paid_on,note')
+              .order('id')
+              .range(from, to)
+          ),
         ]);
         if (!active) return;
+        const priorByParty = groupPayments(
+          prior,
+          (payment) => payment.party_id
+        );
         const paymentsByBill = groupPayments(
           payments,
           (payment) => payment.invoice_id
@@ -81,7 +97,8 @@ export default function CustomerBills() {
                   ...bill,
                   payments: paymentsByBill.get(bill.id) ?? [],
                 })),
-                party.opening_receivable
+                party.opening_receivable,
+                priorByParty.get(party.id) ?? []
               );
               return {
                 id: party.id,
@@ -90,7 +107,10 @@ export default function CustomerBills() {
                 total: totals.total,
                 received: totals.received,
                 due: totals.due,
-                opening_receivable: Number(party.opening_receivable ?? 0),
+                opening_receivable: priorBalanceTotals(
+                  party.opening_receivable,
+                  priorByParty.get(party.id) ?? []
+                ).due,
               };
             })
             .sort((a, b) => a.name.localeCompare(b.name))
