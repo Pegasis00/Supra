@@ -31,18 +31,14 @@ export function statementShortText(
   ].join('\n');
 }
 
-export function statementFilename(name: string, statement: Statement): string {
+export function statementFilename(name: string, _statement?: Statement): string {
   const slug =
     name
       .normalize('NFKD')
       .replace(/[^a-zA-Z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
       .slice(0, 60) || 'party';
-  const period =
-    statement.period.mode === 'all-time'
-      ? 'all-time'
-      : `${statement.period.from}_${statement.period.to}`;
-  return `${slug}-statement-${period}-${statement.filter}.pdf`;
+  return `${slug}_Statement.pdf`;
 }
 
 export async function shareStatementFile(
@@ -75,4 +71,26 @@ export function downloadStatementFile(file: File): void {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// Open synchronously from the tap using a prepared PDF; never download on failure.
+export function openStatementFile(file: File, onBlocked: () => void): boolean {
+  const popup = window.open('', '_blank');
+  if (!popup) {
+    onBlocked();
+    return false;
+  }
+  popup.opener = null;
+  const url = URL.createObjectURL(file);
+  try {
+    popup.location.replace(url);
+  } catch {
+    URL.revokeObjectURL(url);
+    popup.close();
+    onBlocked();
+    return false;
+  }
+  // The built-in PDF viewer may load lazily; retain its source long enough to load.
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return true;
 }

@@ -565,38 +565,93 @@ button.opt:hover:not(:disabled) { background:#f5f7fc; color:var(--ink); box-shad
   .login-form-wrap { padding:26px 22px 30px; }
 }
 
-/* Statement options and the paper preview stay within the existing shell. */
+/* Account statement: one navy accent, open spacing, and no cell boxes. */
 .statement-controls { display:flex; flex-wrap:wrap; gap:12px; margin:18px 0; }
 .statement-controls > div { flex:1 1 155px; min-width:0; }
 .statement-controls label { margin-top:0; }
-.statement-actions { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0; }
-.statement-preview { padding:24px; margin-top:20px; border:1px solid var(--line); border-radius:12px; background:#fff; }
-.statement-preview header > .eyebrow { padding-bottom:12px; border-bottom:1px solid var(--line); }
-.statement-parties { display:grid; grid-template-columns:1.2fr 1fr; gap:24px; padding:15px 0; border-bottom:1px solid var(--line); }
-.statement-parties > div { min-width:0; overflow-wrap:anywhere; }
-.statement-parties p { margin:6px 0; font-size:12px; }
-.statement-parties h2 { margin:0; font-size:19px; }
-.statement-totals { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:20px 0; }
-.statement-totals dt { color:var(--muted); font-size:11px; }
-.statement-totals dd { margin:5px 0 0; font-weight:750; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-.statement-table-scroll { max-width:100%; overflow-x:auto; }
-.statement-table { width:100%; min-width:650px; border-collapse:collapse; font-size:12px; }
-.statement-table th,.statement-table td { padding:10px 8px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
-.statement-table thead { background:var(--acc-wash); }
-.statement-table th:nth-child(n+3),.statement-table td:nth-child(n+3) { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.statement-table small { display:block; max-width:330px; margin-top:4px; color:var(--muted); font-size:10px; font-weight:400; overflow-wrap:anywhere; }
-.statement-table .statement-payment td:nth-child(2) { padding-left:22px; }
-.statement-payment { color:var(--muted); }
-.statement-preview footer { padding-top:12px; border-top:1px solid var(--line); font-size:11px; color:var(--muted); }
-.statement-short-text { margin-top:16px; }
-.statement-short-text summary { cursor:pointer; font-size:12px; }
-.statement-short-text textarea { margin-top:10px; font-size:12px; }
+.statement-actions { display:flex; flex-wrap:wrap; gap:9px; margin:20px 0; }
+.statement-actions button { background:#1F3A5F; border-color:#1F3A5F; transition:transform .15s ease,background .15s ease; }
+.statement-actions button.alt { color:#1F3A5F; background:#fff; border-color:#dce1e7; }
+.statement-actions button:not(:disabled):hover { transform:translateY(-1px); }
+.statement-preview { --statement-navy:#1F3A5F; --statement-grey:#68717c; --statement-line:#e5e8ec; margin:25px 0 0; padding:40px; background:#fff; border:1px solid #edf0f3; border-radius:4px; color:#303a45; font-family:Helvetica,Arial,sans-serif; scroll-margin-top:85px; animation:statement-enter .18s ease; }
+.statement-preview p { margin:0; }
+.statement-preview h2,.statement-preview h3 { color:var(--statement-navy); letter-spacing:0; }
+.statement-document-head { display:grid; grid-template-columns:1.2fr .8fr; gap:32px; border-bottom:2px solid var(--statement-navy); padding-bottom:24px; }
+.statement-document-head h2 { font:700 27px/1.2 Helvetica,Arial,sans-serif; margin:0 0 12px; overflow-wrap:anywhere; }
+.statement-detail-lines { font-size:11px; color:var(--statement-grey); line-height:1.65; overflow-wrap:anywhere; }
+.statement-document-meta { text-align:right; font-size:11px; color:var(--statement-grey); }
+.statement-document-meta h3 { font-size:12px; margin:2px 0 14px; font-weight:700; }
+.statement-document-meta p + p { margin-top:6px; }
+.statement-scope { font-size:10px; }
+.statement-account-band { display:grid; grid-template-columns:.95fr 1.5fr; gap:28px; padding:28px 0 30px; }
+.statement-label { font-size:10px; color:var(--statement-grey); margin-bottom:8px !important; }
+.statement-billed-to h3 { font-size:14px; margin:0 0 7px; overflow-wrap:anywhere; }
+.statement-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; align-content:start; margin:0; }
+.statement-summary dt { font-size:10px; color:var(--statement-grey); margin:0 0 12px; }
+.statement-summary dd { margin:0; font-size:18px; font-weight:700; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.statement-summary-focus dd { font-size:23px; color:var(--statement-navy); }
+.statement-summary small { display:block; font-size:9px; color:var(--statement-grey); margin-top:6px; }
+.statement-bill-table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:11px; }
+.statement-bill-table th,.statement-bill-table td { padding:8px; border:1px solid #cdd6e1; text-align:left; vertical-align:middle; overflow-wrap:anywhere; }
+.statement-bill-table thead th { color:#fff; background:var(--statement-navy); border-color:#60738b; font-size:10px; font-weight:700; }
+.statement-bill-table thead th:nth-child(n+3):nth-child(-n+5),.statement-bill-table .statement-money { text-align:right; font-variant-numeric:tabular-nums; }
+.statement-bill-line a,.statement-bill-line strong { font-weight:700; color:var(--statement-navy); text-decoration:none; }
+.statement-bill-table .statement-payment-line td { padding:5px 8px; background:#f8fafc; color:var(--statement-grey); font-size:10px; }
+.statement-bill-table .statement-payment-line td:first-child { padding-left:18px; }
+.statement-bill-table .statement-context-line td { padding:4px 8px; font-size:9px; color:var(--statement-grey); background:#f8fafc; }
+.statement-status { font-size:9px; white-space:nowrap; }
+.statement-status-paid { color:#278057; }
+.statement-status-partial { color:#9a6a17; }
+.statement-status-due { color:#b34848; }
+.statement-bill-table tfoot { color:var(--statement-navy); }
+.statement-bill-table .statement-totals-row { font-weight:700; background:#f5f7fa; }
+.statement-bill-table .statement-forward th { color:var(--statement-grey); font-weight:400; }
+.statement-words { margin:26px 0; font-size:10px; }
+.statement-words strong { color:var(--statement-navy); }
+.statement-words p { margin-top:7px; color:var(--statement-grey); }
+.statement-document-footer { display:grid; grid-template-columns:1fr 1fr; gap:10px 25px; padding-top:16px; margin-top:35px; border-top:1px solid var(--statement-line); color:var(--statement-grey); font-size:9px; overflow-wrap:anywhere; }
+.statement-document-footer > :nth-child(2) { text-align:right; }
+.statement-document-footer small { grid-column:1/-1; font-size:8px; }
+.statement-empty { padding:24px 8px; color:var(--statement-grey); font-size:11px; }
 .statement-warning { padding:14px 16px; margin:14px 0; border:1px solid #dfbd75; border-radius:10px; background:#fff9ed; color:#75521b; font-size:12px; }
 .statement-warning p { margin:6px 0; }
 .statement-warning summary { cursor:pointer; }
+@keyframes statement-enter { from { opacity:.4; transform:translateY(3px); } to { opacity:1; transform:none; } }
+@media(max-width:1000px) { .statement-preview { padding:25px; } .statement-summary { gap:10px; } .statement-summary dd { font-size:16px; } .statement-summary-focus dd { font-size:19px; } }
 @media(max-width:620px) {
-  .statement-preview { padding:14px; }
-  .statement-parties { grid-template-columns:1fr; gap:8px; }
-  .statement-totals { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .statement-preview { padding:22px 16px; }
+  .statement-document-head { grid-template-columns:1fr; gap:18px; padding-bottom:20px; }
+  .statement-document-head h2 { font-size:25px; }
+  .statement-document-meta { text-align:left; }
+  .statement-document-meta h3 { margin:0 0 8px; }
+  .statement-account-band { grid-template-columns:1fr; gap:25px; padding:25px 0; }
+  .statement-summary { gap:10px; }
+  .statement-summary dt { margin-bottom:8px; }
+  .statement-summary dd { font-size:16px; }
+  .statement-summary-focus dd { font-size:19px; }
+  .statement-bill-table,.statement-bill-table tfoot { display:block; border:0; }
+  .statement-bill-table colgroup,.statement-bill-table thead { display:none; }
+  .statement-bill-table tbody.statement-bill { display:block; margin:0 0 14px; border:1px solid #cdd6e1; border-radius:6px; padding:15px 12px; }
+  .statement-bill-table .statement-bill-line { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 10px; }
+  .statement-bill-table .statement-bill-line > * { padding:0; border:0; text-align:left; }
+  .statement-bill-table .statement-bill-line > :empty { display:none; }
+  .statement-bill-line > :not(:empty)::before { content:attr(data-label); display:block; font-size:9px; color:var(--statement-grey); font-weight:400; margin-bottom:5px; }
+  .statement-bill-table .statement-payment-line { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; padding-top:12px; }
+  .statement-bill-table .statement-payment-line td { padding:0; border:0; background:transparent; }
+  .statement-bill-table .statement-payment-line td:first-child { padding-left:7px; }
+  .statement-bill-table .statement-payment-line td:empty { display:none; }
+  .statement-bill-table .statement-context-line { display:block; }
+  .statement-bill-table .statement-context-line td { display:block; padding:8px 0 0; border:0; background:transparent; }
+  .statement-bill-table .statement-totals-row { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px 5px; padding-top:14px; border-top:1px solid var(--statement-navy); background:transparent; }
+  .statement-bill-table .statement-totals-row > * { padding:0; border:0; text-align:left; }
+  .statement-totals-row > :first-child { grid-column:1/-1; }
+  .statement-totals-row > :empty { display:none; }
+  .statement-totals-row > :nth-child(n+2):not(:empty)::before { content:attr(data-label); display:block; font-size:9px; color:var(--statement-grey); font-weight:400; margin-bottom:5px; }
+  .statement-bill-table .statement-forward { display:flex; justify-content:space-between; padding:12px 0; }
+  .statement-bill-table .statement-forward > * { padding:0; border:0; }
+  .statement-forward > :empty { display:none; }
+  .statement-document-footer { grid-template-columns:1fr; gap:10px; }
+  .statement-document-footer > :nth-child(2) { text-align:left; }
   .statement-controls > div { flex-basis:calc(50% - 12px); }
 }
+@media(prefers-reduced-motion:reduce) { .statement-preview { animation:none; } .statement-actions button { transition:none; } }

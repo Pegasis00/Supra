@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Shell from '@/components/Shell';
 import { sb } from '@/lib/supabase';
 import { buildInvoicePdf } from '@/lib/pdf';
+import { viewBillDocument } from '@/lib/bill-view';
 import { dmy, inr } from '@/lib/money';
 import type { Business, Invoice, InvoiceItem } from '@/lib/types';
 
@@ -21,6 +22,7 @@ export default function BillView() {
   const [items, setItems] = useState<InvoiceItem[]>([]);
   const [biz, setBiz] = useState<Business | null>(null);
   const [msg, setMsg] = useState('');
+  const [viewing, setViewing] = useState(false);
 
   async function loadBill() {
     const db = sb();
@@ -61,6 +63,11 @@ export default function BillView() {
       setMsg('PDF downloaded. Open WhatsApp and attach it.');
     }
   }
+  async function view() {
+    if (viewing) return;
+    setViewing(true); setMsg('');
+    try { await viewBillDocument(make, setMsg); } finally { setViewing(false); }
+  }
   async function print() { window.open(URL.createObjectURL(await make()), '_blank'); }
   async function cancel() {
     if (!confirm(`Cancel invoice #${inv!.invoice_no}? This cannot be undone.`)) return;
@@ -93,6 +100,7 @@ export default function BillView() {
       </div>
       <button style={{ width: '100%', marginBottom: 10 }} onClick={share}>Share on WhatsApp</button>
       {inv.status === 'final' && <button className="alt" style={{ width: '100%', marginBottom: 10 }} onClick={() => router.push(`/bills/${id}/edit`)}>Edit bill</button>}
+      <button className="alt" style={{ width: '100%', marginBottom: 10 }} disabled={viewing} onClick={() => void view()}>{viewing ? 'Opening...' : 'View bill'}</button>
       <div className="grid">
         <button className="alt" onClick={async () => download(await make())}>Download PDF</button>
         <button className="alt" onClick={print}>Print</button>

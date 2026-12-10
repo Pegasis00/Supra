@@ -80,7 +80,7 @@ export default function Dashboard() {
       sb().from('sales_invoices').select('customer_name,total,status,payments:invoice_payments(amount)').eq('status', 'final').limit(10000),
       sb().from('purchase_bills').select('supplier_name,grand_total,status,payments:purchase_bill_payments(amount)').eq('status', 'confirmed').limit(10000),
     ]);
-    const collect = (rows: any[], totalKey: string) => { const map = new Map<string, BalanceRow>(); for (const row of rows) { const name = row[totalKey === 'total' ? 'customer_name' : 'supplier_name']; if (!name) continue; const current = map.get(name) ?? { name, total: 0, paid: 0 }; current.total += Number(row[totalKey] ?? 0); current.paid += (row.payments ?? []).reduce((sum: number, payment: any) => sum + Number(payment.amount ?? 0), 0); map.set(name, current); } return [...map.values()].sort((a, b) => b.total - a.total); };
+    const collect = (rows: any[], totalKey: string) => { const map = new Map<string, BalanceRow>(); for (const row of rows) { const name = row[totalKey === 'total' ? 'customer_name' : 'supplier_name']; if (!name) continue; const current = map.get(name) ?? { name, total: 0, paid: 0 }; current.total += Number(row[totalKey] ?? 0); current.paid += (row.payments ?? []).reduce((sum: number, payment: any) => sum + Number(payment.amount ?? 0), 0); map.set(name, current); } return [...map.values()].sort((a, b) => Math.max(0, b.total - b.paid) - Math.max(0, a.total - a.paid) || a.name.localeCompare(b.name)); };
     setReceivables(collect(salesData.data ?? [], 'total')); setPayables(collect(purchaseData.data ?? [], 'grand_total'));
     setLoading(false);
   }

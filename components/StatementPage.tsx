@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import Shell from '@/components/Shell';
@@ -8,16 +8,15 @@ import PriorSchemaNotice from '@/components/PriorSchemaNotice';
 import UnlinkedBillsWarning from '@/components/UnlinkedBillsWarning';
 import { sb } from '@/lib/supabase';
 import { businessDate } from '@/lib/dates';
-import { dmy } from '@/lib/money';
+import StatementPreview from '@/components/StatementPreview';
+import { buildStatementView, STATEMENT_WORDING } from '@/lib/statement-view';
 import { buildStatement, type Statement } from '@/lib/statement';
 import { loadStatementData, type StatementData } from '@/lib/statement-data';
-import { buildStatementPdf, statementAmountInWords } from '@/lib/statement-pdf';
+import { buildStatementViewDoc } from '@/lib/statement-pdf';
 import {
   downloadStatementFile,
-  formatStatementAmount as money,
-  shareStatementFile,
+  openStatementFile,
   statementFilename,
-  statementShortText,
 } from '@/lib/statement-actions';
 
 export default function StatementPage({
@@ -49,7 +48,7 @@ export default function StatementPage({
   const [pdfAttempt, setPdfAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [shareSupported, setShareSupported] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -92,15 +91,23 @@ export default function StatementPage({
     }
   }, [current, kind, mode, from, to, filter]);
   const statement = result.statement;
+  const view = useMemo(
+    () =>
+      statement && current
+        ? buildStatementView(statement, current.party, current.business)
+        : null,
+    [statement, current]
+  );
   const file = artifact?.statement === statement ? artifact.file : null;
   const preparationError =
     pdfError?.statement === statement ? pdfError.message : '';
   useEffect(() => {
     let active = true;
     setNotice('');
-    if (!statement || !current) return;
+    if (!statement || !current || !view) return;
     // Prepare ahead of the Share tap to preserve the browser's user activation.
-    buildStatementPdf(statement, current.party, current.business)
+    buildStatementViewDoc(view)
+      .then((doc) => doc.output('blob'))
       .then((blob) => {
         if (active) {
           setArtifact({
@@ -125,60 +132,53 @@ export default function StatementPage({
     return () => {
       active = false;
     };
-  }, [statement, current, pdfAttempt]);
+  }, [statement, current, view, pdfAttempt]);
 
+  useEffect(() => {
+    try {
+      setShareSupported(
+        !!file &&
+          typeof navigator.share === 'function' &&
+          (typeof navigator.canShare !== 'function' ||
+            navigator.canShare({ files: [file] }))
+      );
+    } catch {
+      setShareSupported(false);
+    }
+  }, [file]);
+  function focusPreview() {
+    const preview = document.getElementById('statement-preview');
+    preview?.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'auto'
+        : 'smooth',
+      block: 'start',
+    });
+    preview?.focus({ preventScroll: true });
+    setNotice('Your browser blocked the PDF tab. The preview is shown below.');
+  }
   async function share() {
-    if (!file || busy) return;
+    if (!file || !view || busy || !shareSupported) return;
     setBusy(true);
     setNotice('');
     try {
-      const action = await shareStatementFile(
-        file,
-        navigator,
-        downloadStatementFile
-      );
-      setNotice(
-        action === 'shared'
-          ? 'Statement shared.'
-          : action === 'cancelled'
-            ? 'Sharing cancelled.'
-            : 'File sharing is unavailable. PDF downloaded instead.'
-      );
+      await navigator.share({ files: [file], title: view.wording.title });
+      setNotice('Statement shared.');
     } catch (error) {
       setNotice(
-        error instanceof Error
-          ? error.message
-          : 'Could not share or download the PDF.'
+        error instanceof Error && error.name === 'AbortError'
+          ? 'Sharing cancelled.'
+          : 'Could not share this file. Use View PDF or Download.'
       );
     } finally {
       setBusy(false);
     }
   }
-  async function copy() {
-    if (!statement || !current || busy) return;
-    try {
-      await navigator.clipboard.writeText(
-        statementShortText(statement, current.party.name, current.business.name)
-      );
-      setNotice('Statement summary copied.');
-    } catch {
-      setSummaryOpen(true);
-      setNotice(
-        'Clipboard access is unavailable. Select and copy the summary below.'
-      );
-    }
-  }
-  const periodLabel =
-    statement?.period.mode === 'range'
-      ? `${dmy(statement.period.from)} to ${dmy(statement.period.to)} (inclusive)`
-      : 'All time';
   return (
     <Shell title="Statement of account" back={back}>
       <div className="section-intro">
         <div>
-          <p className="eyebrow">
-            {kind === 'customer' ? 'CUSTOMER' : 'SUPPLIER'} STATEMENT
-          </p>
+          <p className="eyebrow">{STATEMENT_WORDING[kind].title}</p>
           <h2>{current?.party.name ?? 'Statement of account'}</h2>
         </div>
         <Link href={back}>Back to ledger</Link>
@@ -271,27 +271,31 @@ export default function StatementPage({
             <button
               disabled={!file || busy}
               onClick={() => {
+                if (file) openStatementFile(file, focusPreview);
+              }}
+            >
+              View PDF
+            </button>
+            {shareSupported && (
+              <button
+                className="alt"
+                disabled={!file || busy}
+                onClick={() => void share()}
+              >
+                {busy ? 'Sharing...' : 'Share'}
+              </button>
+            )}
+            <button
+              className="alt"
+              disabled={!file || busy}
+              onClick={() => {
                 if (file) {
                   downloadStatementFile(file);
                   setNotice('PDF downloaded.');
                 }
               }}
             >
-              Download PDF
-            </button>
-            <button
-              className="alt"
-              disabled={!file || busy}
-              onClick={() => void share()}
-            >
-              {busy ? 'Sharing...' : 'Share'}
-            </button>
-            <button
-              className="alt"
-              disabled={!statement || busy}
-              onClick={() => void copy()}
-            >
-              Copy short text
+              Download
             </button>
           </div>
           {statement && !file && !preparationError && (
@@ -315,208 +319,7 @@ export default function StatementPage({
               {notice}
             </p>
           )}
-          {statement && (
-            <>
-              <article
-                className="statement-preview"
-                aria-label="Statement preview"
-              >
-                <header>
-                  <p className="eyebrow">STATEMENT OF ACCOUNT</p>
-                  <div className="statement-parties">
-                    <div>
-                      <h2>{current.business.name}</h2>
-                      <p>
-                        {current.business.address1}
-                        <br />
-                        {current.business.address2}
-                      </p>
-                      <p>
-                        GSTIN: {current.business.gstin || '-'}
-                        <br />
-                        PAN: {current.business.pan || '-'}
-                      </p>
-                    </div>
-                    <div>
-                      <strong>Bank details</strong>
-                      <p>
-                        {current.business.bank_name || '-'}
-                        <br />
-                        A/C: {current.business.bank_account || '-'}
-                        <br />
-                        IFSC: {current.business.bank_ifsc || '-'}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="statement-parties">
-                    <div>
-                      <strong>{current.party.name}</strong>
-                      <p>
-                        {current.party.address1}
-                        <br />
-                        {current.party.address2}
-                        <br />
-                        GSTIN: {current.party.gstin || '-'}
-                      </p>
-                      {current.party.phone && (
-                        <p>Phone: {current.party.phone}</p>
-                      )}
-                    </div>
-                    <div>
-                      <strong>{periodLabel}</strong>
-                      <p>
-                        {filter === 'unpaid'
-                          ? 'Unpaid rows only; account totals include settled bills.'
-                          : 'All account activity in the period.'}
-                      </p>
-                    </div>
-                  </div>
-                </header>
-                <dl className="statement-totals">
-                  <div>
-                    <dt>Brought forward</dt>
-                    <dd>{money(statement.broughtForwardPaise)}</dd>
-                  </div>
-                  <div>
-                    <dt>Bills in period</dt>
-                    <dd>{money(statement.totals.billedPaise)}</dd>
-                  </div>
-                  <div>
-                    <dt>
-                      {kind === 'customer' ? 'Received' : 'Paid'} in period
-                    </dt>
-                    <dd>{money(statement.totals.paymentsPaise)}</dd>
-                  </div>
-                  <div>
-                    <dt>
-                      {statement.closingBalancePaise < 0
-                        ? 'Closing credit'
-                        : 'Outstanding'}
-                    </dt>
-                    <dd>{money(statement.closingBalancePaise)}</dd>
-                  </div>
-                </dl>
-                <div
-                  className="statement-table-scroll"
-                  role="region"
-                  aria-label="Bill-wise statement"
-                  tabIndex={0}
-                >
-                  <table className="statement-table">
-                    <thead>
-                      <tr>
-                        <th>Date</th>
-                        <th>Bill / payment</th>
-                        <th>Billed</th>
-                        <th>{kind === 'customer' ? 'Received' : 'Paid'}</th>
-                        <th>Bill due</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {statement.rows.map((row) => {
-                        const balance = row.totalPaise - row.paidBeforePaise;
-                        let paymentBalance = balance;
-                        const reference =
-                          row.type === 'prior'
-                            ? 'Prior balance'
-                            : `Bill #${row.number}`;
-                        return (
-                          <Fragment key={`${row.type}:${row.id}`}>
-                            <tr>
-                              <td>{row.date ? dmy(row.date) : '-'}</td>
-                              <th scope="row">
-                                {row.type === 'bill' ? (
-                                  <Link
-                                    href={`/${kind === 'customer' ? 'bills' : 'purchase-bills'}/${row.id}`}
-                                  >
-                                    {reference}
-                                  </Link>
-                                ) : (
-                                  reference
-                                )}
-                                {row.broughtForward && (
-                                  <small>
-                                    Brought forward. Original{' '}
-                                    {money(row.totalPaise)}; paid before{' '}
-                                    {money(row.paidBeforePaise)}
-                                  </small>
-                                )}
-                              </th>
-                              <td>{money(row.billedPaise)}</td>
-                              <td>-</td>
-                              <td>{money(balance)}</td>
-                            </tr>
-                            {row.payments.map((payment) => {
-                              paymentBalance -= payment.amountPaise;
-                              return (
-                                <tr
-                                  className="statement-payment"
-                                  key={payment.id}
-                                >
-                                  <td>{dmy(payment.date)}</td>
-                                  <td>
-                                    <span>Payment - {reference}</span>
-                                    <small>
-                                      {payment.method}
-                                      {payment.note ? ` · ${payment.note}` : ''}
-                                    </small>
-                                  </td>
-                                  <td>-</td>
-                                  <td>{money(payment.amountPaise)}</td>
-                                  <td>{money(paymentBalance)}</td>
-                                </tr>
-                              );
-                            })}
-                          </Fragment>
-                        );
-                      })}
-                      {!statement.rows.length && (
-                        <tr>
-                          <td colSpan={5}>
-                            {filter === 'unpaid'
-                              ? 'No unpaid rows for this period.'
-                              : 'No transactions for this period.'}
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-                <p className="small">
-                  <strong>
-                    {statement.closingBalancePaise < 0
-                      ? 'Credit balance'
-                      : 'Outstanding'}{' '}
-                    in words:
-                  </strong>{' '}
-                  {statementAmountInWords(statement.closingBalancePaise)}
-                </p>
-                <p className="muted small">
-                  Brought-forward rows are context and are not billed again.
-                  Bill due is per bill, not a running account balance. Only
-                  linked bills and prior balance payments are included.
-                </p>
-                <footer>Statement of account, not a tax invoice</footer>
-              </article>
-              <details
-                className="statement-short-text"
-                open={summaryOpen}
-                onToggle={(event) => setSummaryOpen(event.currentTarget.open)}
-              >
-                <summary>Short text summary</summary>
-                <textarea
-                  aria-label="Short text summary"
-                  readOnly
-                  rows={10}
-                  value={statementShortText(
-                    statement,
-                    current.party.name,
-                    current.business.name
-                  )}
-                />
-              </details>
-            </>
-          )}
+          {view && <StatementPreview view={view} />}
         </>
       )}
     </Shell>

@@ -1,361 +1,371 @@
 import type { CellInput, Table, UserOptions } from 'jspdf-autotable';
 import type { jsPDF as PdfDocument } from 'jspdf';
-import type { Business, Customer } from './types';
+import type { Business } from './types';
 import type { Statement } from './statement';
-import { dmy } from './money';
+import {
+  buildStatementView,
+  STATEMENT_TABLE_WIDTHS,
+  type StatementView,
+  type StatementParty,
+} from './statement-view';
+export { statementAmountInWords } from './statement-view';
+export type { StatementParty } from './statement-view';
 
-export type StatementParty = Pick<
-  Customer,
-  'name' | 'gstin' | 'address1' | 'address2'
->;
-const L = 10,
-  R = 200,
-  W = 190;
-const clean = (value: string | null | undefined) =>
-  (value ?? '').replace(/\u20b9/g, 'Rs.');
+const NAVY = '#1F3A5F',
+  GREY = '#68717C',
+  LINE = '#E5E8EC';
+const LEFT = 15,
+  RIGHT = 195,
+  WIDTH = 180;
+const COLS = STATEMENT_TABLE_WIDTHS;
 
-function money(paise: number): string {
-  const value = BigInt(paise),
-    absolute = value < 0n ? -value : value;
-  return `${value < 0n ? '-' : ''}${(absolute / 100n).toLocaleString('en-IN')}.${String(absolute % 100n).padStart(2, '0')}`;
-}
-
-const ONES = [
-  'Zero',
-  'One',
-  'Two',
-  'Three',
-  'Four',
-  'Five',
-  'Six',
-  'Seven',
-  'Eight',
-  'Nine',
-  'Ten',
-  'Eleven',
-  'Twelve',
-  'Thirteen',
-  'Fourteen',
-  'Fifteen',
-  'Sixteen',
-  'Seventeen',
-  'Eighteen',
-  'Nineteen',
-];
-const TENS = [
-  '',
-  '',
-  'Twenty',
-  'Thirty',
-  'Forty',
-  'Fifty',
-  'Sixty',
-  'Seventy',
-  'Eighty',
-  'Ninety',
-];
-function integerWords(value: number): string {
-  if (value < 20) return ONES[value];
-  if (value < 100)
-    return (
-      TENS[Math.floor(value / 10)] + (value % 10 ? ` ${ONES[value % 10]}` : '')
-    );
-  for (const [unit, name] of [
-    [10000000, 'Crore'],
-    [100000, 'Lakh'],
-    [1000, 'Thousand'],
-    [100, 'Hundred'],
-  ] as const) {
-    if (value >= unit)
-      return `${integerWords(Math.floor(value / unit))} ${name}${value % unit ? ` ${integerWords(value % unit)}` : ''}`;
-  }
-  return '';
-}
-
-// Keep paise in the words; the invoice's words() intentionally rounds to rupees.
-export function statementAmountInWords(paise: number): string {
-  if (!Number.isSafeInteger(paise))
-    throw new Error('Expected safe integer paise.');
-  const value = BigInt(paise),
-    absolute = value < 0n ? -value : value;
-  const fraction = Number(absolute % 100n);
-  return `${value < 0n ? 'Credit of ' : ''}Rupees ${integerWords(Number(absolute / 100n))}${fraction ? ` and Paise ${integerWords(fraction)}` : ''} Only`;
-}
-
-/** A4 account statement, with the invoice's Helvetica type and thin black rules. */
-export async function buildStatementDoc(
-  statement: Statement,
-  party: StatementParty,
-  biz: Business
-) {
+export async function buildStatementViewDoc(view: StatementView) {
   const { jsPDF } = await import('jspdf');
-  const autoTable = (await import('jspdf-autotable')).default;
+  const { default: autoTable, __createTable: measureTable } =
+    await import('jspdf-autotable');
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   doc.setProperties({
-    title: `Statement of account - ${clean(party.name)}`,
-    subject: 'Statement of account, not a tax invoice',
-    author: clean(biz.name),
+    title: view.wording.title + ' - ' + view.partyName,
+    author: view.businessName,
+    subject: view.disclaimer,
   });
-  const period =
-    statement.period.mode === 'all-time'
-      ? 'All time'
-      : `${dmy(statement.period.from)} to ${dmy(statement.period.to)} (inclusive)`;
-  const received = statement.kind === 'customer';
-  const headedPages = new Set<number>();
   const text = (
     value: string,
     x: number,
     y: number,
-    size = 9,
+    size = 8.5,
     bold = false,
-    align: 'left' | 'center' | 'right' = 'left'
+    color = GREY,
+    align: 'left' | 'right' = 'left'
   ) => {
+    if (!value) return;
     doc.setFont('helvetica', bold ? 'bold' : 'normal');
     doc.setFontSize(size);
-    doc.setTextColor(0);
-    doc.text(clean(value), x, y, { align });
+    doc.setTextColor(color);
+    doc.text(value, x, y, { align });
   };
-  const lastY = () =>
-    (doc as PdfDocument & { lastAutoTable: Table }).lastAutoTable.finalY ?? 20;
-  const common: UserOptions = {
-    margin: { left: L, right: 10, top: 26, bottom: 20 },
-    tableWidth: W,
-    theme: 'plain',
+  const wrap = (
+    value: string,
+    width: number,
+    size: number,
+    bold = false
+  ): string[] => {
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setFontSize(size);
+    return value ? (doc.splitTextToSize(value, width) as string[]) : [];
+  };
+  const block = (
+    values: string[],
+    x: number,
+    y: number,
+    width: number,
+    size = 8.5,
+    bold = false,
+    color = GREY
+  ) => {
+    for (const value of values)
+      for (const line of wrap(value, width, size, bold)) {
+        text(line, x, y, size, bold, color);
+        y += size * 0.43;
+      }
+    return y;
+  };
+  const compactLine = (
+    value: string,
+    y: number,
+    initialSize: number,
+    bold = false
+  ) => {
+    let size = initialSize;
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setFontSize(size);
+    while (doc.getTextWidth(value) > WIDTH && size > 6) {
+      size -= 0.25;
+      doc.setFontSize(size);
+    }
+    if (doc.getTextWidth(value) > WIDTH)
+      throw new Error('Statement continuation heading is too long.');
+    text(value, LEFT, y, size, bold, bold ? NAVY : GREY);
+  };
+  const nameEnd = block([view.businessName], LEFT, 21, 105, 19, true, NAVY);
+  const businessEnd = block(view.businessDetails, LEFT, nameEnd + 3, 105);
+  const rightTitle = block([view.wording.title], 128, 20, 67, 10, true, NAVY);
+  const rightEnd = block(
+    [view.asOn, view.period, view.scope].filter(Boolean),
+    128,
+    rightTitle + 5,
+    67,
+    8.2
+  );
+  const ruleY = Math.max(businessEnd, rightEnd) + 4;
+  doc.setDrawColor(NAVY);
+  doc.setLineWidth(0.45);
+  doc.line(LEFT, ruleY, RIGHT, ruleY);
+  const partyY = ruleY + 10;
+  text(view.wording.party, LEFT, partyY, 8);
+  const partyNameEnd = block(
+    [view.partyName],
+    LEFT,
+    partyY + 6,
+    69,
+    11,
+    true,
+    NAVY
+  );
+  const partyEnd = block(view.partyDetails, LEFT, partyNameEnd + 2, 69);
+  const cardX = 91,
+    cardWidth = (RIGHT - cardX) / 3;
+  view.summary.forEach((card, index) => {
+    const x = cardX + index * cardWidth;
+    text(card.label, x, partyY, 8);
+    let size = card.emphasis ? 16 : 12;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(size);
+    while (doc.getTextWidth(card.amount) > cardWidth - 4 && size > 6) {
+      size -= 0.5;
+      doc.setFontSize(size);
+    }
+    text(
+      card.amount,
+      x,
+      partyY + 9,
+      size,
+      true,
+      card.emphasis ? NAVY : '#303A45'
+    );
+    block([card.note].filter(Boolean), x, partyY + 15, cardWidth - 4, 7);
+  });
+  const startY = Math.max(partyEnd, partyY + 22) + 9;
+  if (startY > 215)
+    throw new Error(
+      'Business or party details are too long for the statement header.'
+    );
+
+  // Each bill is a real grid table section. Measure the whole section before
+  // drawing it so its payment rows stay with it and page headers repeat.
+  const columnStyles = Object.fromEntries(
+    COLS.map((width, index) => [
+      index,
+      {
+        cellWidth: width,
+        halign:
+          index >= 2 && index <= 4 ? ('right' as const) : ('left' as const),
+      },
+    ])
+  );
+  const headedPages = new Set<number>();
+  let tableY = startY,
+    showHeader = true;
+  const groups: CellInput[][][] = view.rows.map((row) => {
+    const statusColor =
+      row.tone === 'paid'
+        ? '#278057'
+        : row.tone === 'partial'
+          ? '#9A6A17'
+          : '#B34848';
+    const rows: CellInput[][] = [
+      [
+        {
+          content: row.reference,
+          styles: { fontStyle: 'bold', textColor: NAVY },
+        },
+        row.date,
+        row.amount,
+        row.received,
+        row.balance,
+        {
+          content: row.status,
+          styles: { fontSize: 7.5, textColor: statusColor },
+        },
+      ],
+    ];
+    if (row.context)
+      rows.push([
+        {
+          content: row.context,
+          colSpan: 6,
+          styles: {
+            fontSize: 7,
+            textColor: GREY,
+            fillColor: '#F8FAFC',
+            cellPadding: { top: 1, bottom: 1, left: 3, right: 2.5 },
+          },
+        },
+      ]);
+    for (const payment of row.payments) {
+      const receiptStyles = {
+        fontSize: 7.6,
+        textColor: GREY,
+        fillColor: '#F8FAFC',
+        cellPadding: { top: 1.2, bottom: 1.2, left: 2.5, right: 2.5 },
+      } as const;
+      rows.push([
+        {
+          content: payment.label,
+          colSpan: 3,
+          styles: {
+            ...receiptStyles,
+            cellPadding: { ...receiptStyles.cellPadding, left: 6 },
+          },
+        },
+        {
+          content: payment.amount,
+          styles: { ...receiptStyles, halign: 'right' },
+        },
+        { content: '', colSpan: 2, styles: receiptStyles },
+      ]);
+    }
+    return rows;
+  });
+  if (!groups.length) groups.push([[{ content: view.empty, colSpan: 6 }]]);
+  const options = (body: CellInput[][], header: boolean): UserOptions => ({
+    startY: tableY,
+    margin: { left: LEFT, right: 15, top: 29, bottom: 24 },
+    tableWidth: WIDTH,
+    theme: 'grid',
+    head: header ? [view.columns] : [],
+    body,
+    showHead: header ? 'firstPage' : 'never',
+    pageBreak: 'avoid',
+    rowPageBreak: 'avoid',
+    columnStyles,
     styles: {
       font: 'helvetica',
       fontSize: 8.5,
-      textColor: 0,
-      lineColor: 0,
-      lineWidth: 0.2,
+      textColor: '#303A45',
+      lineColor: '#CDD6E1',
+      lineWidth: 0.15,
+      cellPadding: { top: 1.8, bottom: 1.8, left: 2.5, right: 2.5 },
+      valign: 'middle',
       overflow: 'linebreak',
-      cellPadding: 2,
-      valign: 'top',
     },
-    rowPageBreak: 'avoid',
+    headStyles: {
+      fillColor: NAVY,
+      textColor: '#FFFFFF',
+      fontStyle: 'bold',
+      fontSize: 8,
+      minCellHeight: 8,
+      lineColor: '#60738B',
+    },
     willDrawPage: () => {
-      // Full business/party details appear first; a compact identity repeats later.
       const page = doc.getCurrentPageInfo().pageNumber;
       if (page > 1 && !headedPages.has(page)) {
         headedPages.add(page);
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
-        const name = doc.splitTextToSize(
-          `${clean(biz.name)} - Statement of account`,
-          W
-        ) as string[];
-        text(name[0], L, 12, 9, true);
-        const context = doc.splitTextToSize(
-          `${clean(party.name)} | ${period}`,
-          W
-        ) as string[];
-        text(context[0], L, 18, 8);
-        doc.setDrawColor(0);
-        doc.setLineWidth(0.2);
-        doc.line(L, 21, R, 21);
+        compactLine(view.businessName, 14, 10, true);
+        compactLine(view.partyName + ' | ' + view.period, 20, 7.5);
       }
     },
-  };
-
-  text('STATEMENT OF ACCOUNT', 105, 15.5, 13, true, 'center');
-  doc.setDrawColor(0);
-  doc.setLineWidth(0.2);
-  doc.line(L, 18, R, 18);
-  autoTable(doc, {
-    ...common,
-    startY: 20,
-    columnStyles: { 0: { cellWidth: 110 }, 1: { cellWidth: 80 } },
-    body: [
-      [
-        {
-          content: [
-            clean(biz.name),
-            clean(biz.address1),
-            clean(biz.address2),
-            `Mob: ${clean(biz.phone)}`,
-            `GSTIN: ${clean(biz.gstin)}`,
-            `PAN: ${clean(biz.pan)}`,
-          ]
-            .filter(Boolean)
-            .join('\n'),
-          styles: { fontStyle: 'bold', fontSize: 9 },
-        },
-        [
-          'Company Bank Details',
-          `Bank: ${clean(biz.bank_name)}`,
-          `A/C No.: ${clean(biz.bank_account)}`,
-          `IFSC: ${clean(biz.bank_ifsc)}`,
-        ].join('\n'),
-      ],
-    ],
+    didParseCell: (data) => {
+      // AutoTable columnStyles are body-only: set the same text edge on headers.
+      if (data.section === 'head')
+        data.cell.styles.halign =
+          data.column.index >= 2 && data.column.index <= 4 ? 'right' : 'left';
+      if (
+        data.cell.colSpan === 1 &&
+        data.column.index >= 2 &&
+        data.column.index <= 4
+      ) {
+        doc.setFont('helvetica', data.section === 'head' ? 'bold' : 'normal');
+        doc.setFontSize(data.cell.styles.fontSize);
+        if (
+          doc.getTextWidth(data.cell.text.join('')) >
+          COLS[data.column.index] - 5
+        )
+          data.cell.styles.fontSize = 7;
+      }
+    },
   });
-  autoTable(doc, {
-    ...common,
-    startY: lastY(),
-    columnStyles: { 0: { cellWidth: 110 }, 1: { cellWidth: 80 } },
-    body: [
-      [
-        [
-          `${received ? 'Customer' : 'Supplier'} account`,
-          clean(party.name),
-          clean(party.address1),
-          clean(party.address2),
-          `GSTIN: ${clean(party.gstin)}`,
-        ]
-          .filter(Boolean)
-          .join('\n'),
-        `Period: ${period}\nRows: ${statement.filter === 'unpaid' ? 'Unpaid only' : 'All'}\nCurrency: INR (Rs.)`,
-      ],
-    ],
-  });
-  autoTable(doc, {
-    ...common,
-    startY: lastY() + 3,
-    body: [
-      [
-        { content: 'Brought forward', styles: { fontStyle: 'bold' } },
-        {
-          content: `Rs. ${money(statement.broughtForwardPaise)}`,
-          styles: { fontStyle: 'bold', halign: 'right' },
-        },
-      ],
-    ],
-    columnStyles: { 0: { cellWidth: 140 }, 1: { cellWidth: 50 } },
-  });
-
-  const body: CellInput[][] = [];
-  for (const row of statement.rows) {
-    const reference =
-      row.type === 'prior' ? 'Prior balance' : `Bill #${clean(row.number)}`;
-    let description = reference;
-    if (row.broughtForward)
-      description += ` (brought forward)\nOriginal Rs. ${money(row.totalPaise)}; paid before Rs. ${money(row.paidBeforePaise)}`;
-    let balance = row.totalPaise - row.paidBeforePaise;
-    body.push([
-      row.date ? dmy(row.date) : '-',
-      { content: description, styles: { fontStyle: 'bold' } },
-      money(row.billedPaise),
-      '',
-      money(balance),
-    ]);
-    for (const payment of row.payments) {
-      balance -= payment.amountPaise;
-      body.push([
-        dmy(payment.date),
-        {
-          content: `Payment - ${reference}\n${clean(payment.method)}${payment.note ? ` | ${clean(payment.note)}` : ''}`,
-          styles: {
-            cellPadding: { top: 2, bottom: 2, left: 6, right: 2 },
-            textColor: 65,
-          },
-        },
-        '',
-        money(payment.amountPaise),
-        money(balance),
-      ]);
+  const heightOf = (table: Table) =>
+    [...table.head, ...table.body].reduce((sum, row) => sum + row.height, 0);
+  for (const group of groups) {
+    const fullHeight = heightOf(measureTable(doc, options(group, true)));
+    if (fullHeight > 244)
+      throw new Error(
+        'A bill and its payment lines exceed one page. Choose a shorter statement period.'
+      );
+    let config = options(group, showHeader);
+    if (tableY + heightOf(measureTable(doc, config)) > 273) {
+      doc.addPage();
+      tableY = 29;
+      showHeader = true;
+      config = options(group, true);
     }
+    autoTable(doc, config);
+    tableY =
+      (doc as PdfDocument & { lastAutoTable: Table }).lastAutoTable.finalY ??
+      tableY;
+    showHeader = false;
   }
-  if (body.length === 0)
-    body.push([
-      {
-        content:
-          statement.filter === 'unpaid'
-            ? 'No unpaid rows for this period.'
-            : 'No transactions for this period.',
-        colSpan: 5,
-      },
-    ]);
-  autoTable(doc, {
-    ...common,
-    startY: lastY() + 3,
-    showHead: 'everyPage',
-    head: [
-      [
-        'Date',
-        'Bill / payment',
-        'Billed (Rs.)',
-        `${received ? 'Received' : 'Paid'} (Rs.)`,
-        'Bill due (Rs.)',
-      ],
-    ],
-    headStyles: {
-      fontStyle: 'bold',
-      fillColor: [245, 245, 245],
-      textColor: 0,
-      lineColor: 0,
-      lineWidth: 0.2,
-      halign: 'center',
-    },
-    columnStyles: {
-      0: { cellWidth: 23 },
-      1: { cellWidth: 65 },
-      2: { cellWidth: 34, halign: 'right' },
-      3: { cellWidth: 34, halign: 'right' },
-      4: { cellWidth: 34, halign: 'right' },
-    },
-    body,
-  });
-  autoTable(doc, {
-    ...common,
-    startY: lastY() + 3,
-    pageBreak: 'avoid',
-    columnStyles: {
-      0: { cellWidth: 140 },
-      1: { cellWidth: 50, halign: 'right' },
-    },
-    body: [
-      ['Brought forward', `Rs. ${money(statement.broughtForwardPaise)}`],
-      ['Bills in period', `Rs. ${money(statement.totals.billedPaise)}`],
-      [
-        `Payments ${received ? 'received' : 'paid'} in period`,
-        `Rs. ${money(statement.totals.paymentsPaise)}`,
-      ],
-      [
-        {
-          content:
-            statement.closingBalancePaise < 0
-              ? 'Closing credit balance'
-              : 'Closing outstanding',
-          styles: { fontStyle: 'bold' },
-        },
-        {
-          content: `Rs. ${money(statement.closingBalancePaise)}`,
-          styles: { fontStyle: 'bold' },
-        },
-      ],
-      [
-        {
-          content: `${statement.closingBalancePaise < 0 ? 'Credit balance' : 'Outstanding'} in words: ${statementAmountInWords(statement.closingBalancePaise)}`,
-          colSpan: 2,
-          styles: { fontStyle: 'bold' },
-        },
-      ],
-      [
-        {
-          content: `${statement.filter === 'unpaid' ? 'Unpaid rows only; totals include all account activity in the period. ' : ''}Brought-forward rows are context; their original amounts are not billed again. Bill due is per bill, not a running account balance.`,
-          colSpan: 2,
-          styles: { fontSize: 8, textColor: 65 },
-        },
-      ],
-    ],
-  });
-
+  let y =
+    ((doc as PdfDocument & { lastAutoTable: Table }).lastAutoTable.finalY ??
+      startY) + 6;
+  const summaryHeight =
+    15 +
+    (view.broughtForward ? 7 : 0) +
+    (view.words ? wrap(view.words.text, WIDTH, 8).length * 3.5 + 9 : 0);
+  if (y + summaryHeight > 267) {
+    doc.addPage();
+    y = 31;
+    block([view.businessName], LEFT, 15, WIDTH, 10, true, NAVY);
+  }
+  if (view.broughtForward) {
+    text(view.broughtForward.label, LEFT + 2, y, 8);
+    text(
+      view.broughtForward.amount,
+      LEFT + COLS.slice(0, 5).reduce((a, b) => a + b, 0) - 2,
+      y,
+      8.5,
+      false,
+      GREY,
+      'right'
+    );
+    y += 7;
+  }
+  doc.setDrawColor(NAVY);
+  doc.setLineWidth(0.35);
+  doc.line(LEFT, y - 3, RIGHT, y - 3);
+  text(view.totals.label, LEFT + 2, y + 3, 9, true, NAVY);
+  const ends = [
+    COLS.slice(0, 3).reduce((a, b) => a + b, 0),
+    COLS.slice(0, 4).reduce((a, b) => a + b, 0),
+    COLS.slice(0, 5).reduce((a, b) => a + b, 0),
+  ];
+  [view.totals.amount, view.totals.received, view.totals.balance].forEach(
+    (amount, index) =>
+      text(amount, LEFT + ends[index] - 2, y + 3, 8.5, true, NAVY, 'right')
+  );
+  y += 15;
+  if (view.words) {
+    text(view.words.label, LEFT, y, 8, true, NAVY);
+    block([view.words.text], LEFT, y + 5, WIDTH, 8);
+  }
   const pages = doc.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {
     doc.setPage(page);
-    const y = doc.internal.pageSize.getHeight() - 14;
-    doc.setDrawColor(0);
+    doc.setDrawColor(LINE);
     doc.setLineWidth(0.2);
-    doc.line(L, y - 3, R, y - 3);
-    text('Statement of account, not a tax invoice', L, y + 1, 8);
-    text(`Page ${page} of ${pages}`, R, y + 1, 8, false, 'right');
+    doc.line(LEFT, 274, RIGHT, 274);
+    block([view.bank].filter(Boolean), LEFT, 280, 89, 7);
+    const footer = view.footer + ' \u00b7 ' + view.pageLabel(page, pages);
+    wrap(footer, 85, 7).forEach((line, index) =>
+      text(line, RIGHT, 280 + index * 3.2, 7, false, GREY, 'right')
+    );
+    text(view.disclaimer, LEFT, 289, 6.5);
   }
   return doc;
 }
 
+export async function buildStatementDoc(
+  statement: Statement,
+  party: StatementParty,
+  business: Business
+) {
+  return buildStatementViewDoc(buildStatementView(statement, party, business));
+}
 export async function buildStatementPdf(
   statement: Statement,
   party: StatementParty,
-  biz: Business
+  business: Business
 ): Promise<Blob> {
-  return (await buildStatementDoc(statement, party, biz)).output('blob');
+  return (await buildStatementDoc(statement, party, business)).output('blob');
 }
